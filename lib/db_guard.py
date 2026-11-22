@@ -2,7 +2,8 @@
 
 2026-11-21: share-card PNGs cached in img_store reached 60,586 rows and 14 GB,
 filled the 15 GB disk, and Postgres stopped; the site was down until the disk
-was enlarged. Nothing was watching the size. This does, every ten minutes,
+was enlarged, then moved to a 5 GB disk to keep the bill low. Nothing
+was watching the size. This does, every ten minutes,
 riding pipeline/fetch_scores.py:
 
   over DB_PRUNE_MB  empty the cache tables. Both are rebuilt on demand, so
@@ -11,7 +12,8 @@ riding pipeline/fetch_scores.py:
                     failed (Render's failure notification) and its log names the
                     largest tables.
 
-Normal size is ~0.9 GB on a 20 GB disk, so both lines leave a wide margin.
+Normal size is ~0.9 GB on a 5 GB disk: pruning starts near twice that, and the
+alert leaves 2 GB of room (WAL needs some too). Raise both if the disk grows.
 Self-check: python -m lib.db_guard   (reports, prunes nothing)
 """
 
@@ -19,8 +21,8 @@ import os
 
 import psycopg2
 
-PRUNE_MB = int(os.getenv('DB_PRUNE_MB', '2500'))
-ALERT_MB = int(os.getenv('DB_ALERT_MB', '5000'))
+PRUNE_MB = int(os.getenv('DB_PRUNE_MB', '1750'))
+ALERT_MB = int(os.getenv('DB_ALERT_MB', '3000'))
 
 # Cache tables only, spelled out: their names go into SQL text.
 #   img_store   draft headshot strips (main._img_store_put, capped at 64 MB)
