@@ -51,7 +51,7 @@ import subprocess
 import sys
 
 import cfbd
-from lib import espn_board
+from lib import db_guard, espn_board
 import psycopg2
 import requests
 from psycopg2.extras import execute_values
@@ -455,4 +455,11 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    # The disk watchdog rides this job because it runs every ten minutes all
+    # year and is demonstrably alive (lib/db_guard.py; the 2026-11-21 outage).
+    # It runs even when main() fails, and an over-size database fails the run.
+    try:
+        rc = main()
+    finally:
+        guard = db_guard.check()
+    sys.exit(rc or guard)

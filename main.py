@@ -11158,14 +11158,26 @@ def _img_store_get(key):
         release_db(conn)
 
 
+# img_store holds only the draft strips (~70 rows, ~9 MB). Share cards used to
+# be kept here too, one per distinct comparison drawn: 60,586 of them reached
+# 14 GB, filled the database's 15 GB disk and took the site down (2026-11-21).
+# The cap makes any future misuse fail closed: past it, nothing more is
+# stored and the image is simply rebuilt on its next request.
+IMG_STORE_CAP = 64 * 1024 * 1024
+
+
 def _img_store_put(key, body):
     # ponytail: superseded strips (a re-shot photo) are never deleted; ~150KB a
-    # round, so prune by created_at if the table ever matters.
+    # round, and the cap above bounds the table regardless.
     conn = get_db()
     try:
         cur = conn.cursor()
         cur.execute('CREATE TABLE IF NOT EXISTS img_store ('
                     'key TEXT PRIMARY KEY, body BYTEA NOT NULL, created_at TIMESTAMPTZ DEFAULT now())')
+        cur.execute("SELECT pg_total_relation_size('img_store')")
+        if cur.fetchone()[0] + len(body) > IMG_STORE_CAP:
+            print(f'img_store is at its {IMG_STORE_CAP >> 20} MB cap; not storing {key}', flush=True)
+            return
         cur.execute('INSERT INTO img_store (key, body) VALUES (%s, %s) '
                     'ON CONFLICT (key) DO UPDATE SET body = EXCLUDED.body, created_at = now()', (key, body))
         conn.commit()
@@ -12924,23 +12936,19 @@ def compare_pair(pair):
 @app.route('/compare/card-<fmt>.png')
 @cache.cached(timeout=21600, query_string=True)
 def compare_card_image(fmt):
-    """The share image for one comparison, drawn once per distinct content:
-    the bytes are kept in Postgres (img_store, keyed by a hash of what is drawn)
-    so a fresh worker after a deploy reads them instead of redrawing, and a
-    week's new stats make a new key rather than a stale image."""
+    """The share image for one comparison, drawn on request. The page cache
+    above keeps recent ones for six hours and browsers keep them a day.
+
+    Never persist these. Every pair, season, format and week's stats is a new
+    image (~200 KB), and storing each one in Postgres grew to 60,586 cards and
+    14 GB, which filled the database disk and took the site down (2026-11-21).
+    Nor in img_cache: its 1,200 entries of cards would be ~250 MB per worker."""
     if fmt not in compare_card_mod.SIZES:
         abort(404)
     ctx = _compare_data(request.args)
     if len(ctx['ents']) != 2:
         abort(404)
-    import hashlib
-    key = 'cmp-card/%s/%s' % (fmt, hashlib.sha1(json.dumps(ctx['card'], sort_keys=True, default=str)
-                                                .encode()).hexdigest()[:20])
-    body = img_cache.get(key) or _img_store_get(key)
-    if not body:
-        body = compare_card_mod.render(ctx['card'], fmt)
-        _img_store_put(key, body)
-    img_cache.set(key, body, timeout=604800)
+    body = compare_card_mod.render(ctx['card'], fmt)
     return Response(body, content_type='image/png', headers={'Cache-Control': 'public, max-age=86400'})
 
 
