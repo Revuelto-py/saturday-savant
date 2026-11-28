@@ -57,6 +57,16 @@ STAT_MAP = {
     ('punting', 'YPP'): 'grossAvgPuntYards', ('punting', 'AVG'): 'grossAvgPuntYards',
     ('punting', 'LONG'): 'longPunt', ('punting', 'In 20'): 'puntsInsideTwenty',
     ('punting', 'TB'): 'touchbacks',
+    # No game-log column shows these yet, but without them a player whose only
+    # stats are returns or fumbles got no game log at all (13 of them on
+    # 2026-11-28): with them he gets a row per game he played.
+    ('kickReturns', 'NO'): 'kickReturns', ('kickReturns', 'YDS'): 'kickReturnYards',
+    ('kickReturns', 'AVG'): 'yardsPerKickReturn', ('kickReturns', 'TD'): 'kickReturnTouchdowns',
+    ('kickReturns', 'LONG'): 'longKickReturn',
+    ('puntReturns', 'NO'): 'puntReturns', ('puntReturns', 'YDS'): 'puntReturnYards',
+    ('puntReturns', 'AVG'): 'yardsPerPuntReturn', ('puntReturns', 'TD'): 'puntReturnTouchdowns',
+    ('puntReturns', 'LONG'): 'longPuntReturn',
+    ('fumbles', 'FUM'): 'fumbles', ('fumbles', 'LOST'): 'fumblesLost', ('fumbles', 'REC'): 'fumblesRecovered',
 }
 
 

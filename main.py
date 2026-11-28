@@ -10648,13 +10648,17 @@ def _player_detail_cached(player_id, season):
     # season totals — which come from player_stats, refreshed weekly — kept
     # climbing. So a current-season log written before the most recent completed
     # kickoff is stale, and gets rebuilt.
+    #
+    # The stale log is kept, not dropped: it is what the page shows if the
+    # rescan fails, and every game in it survives the rescan (see the merge
+    # below). Dropping it let a failed rescan wipe a full log.
+    _stale_log = []
     if (_log_cached is not None and season == CURRENT_SEASON):
         _last_kick = _season_last_completed_kickoff(season)
         if _last_kick is not None and (_log_written is None or _log_written < _last_kick):
-            _log_cached = None
+            _stale_log, _log_cached = _log_cached, None
 
-    if _log_cached is not None:
-        game_log = _log_cached
+    game_log = _log_cached if _log_cached is not None else list(_stale_log)
 
     try:
         if _log_cached is not None:
@@ -10735,7 +10739,11 @@ def _player_detail_cached(player_id, season):
                         for stat_cat in (bp.get('statistics') or []):
                             for ae in (stat_cat.get('athletes') or []):
                                 ath = ae.get('athlete', {}) or {}
-                                if ath.get('displayName', '').lower() == search_name.lower():
+                                # By id first: CFBD's player id is usually
+                                # ESPN's athlete id, and names drift (ESPN has
+                                # "Thomas Castellanos", we have "Tommy").
+                                if (str(ath.get('id', '')) == str(player_id)
+                                        or ath.get('displayName', '').lower() == search_name.lower()):
                                     espn_athlete_id = str(ath.get('id', ''))
                                     break
                             if espn_athlete_id:
@@ -10744,6 +10752,7 @@ def _player_detail_cached(player_id, season):
             except Exception:
                 pass
 
+        fresh = []
         if espn_athlete_id and espn_team_id_by_team:
             # One ESPN request per game — fetched in parallel. Sequentially
             # this was ~a dozen round trips and the single slowest part of a
@@ -10794,11 +10803,23 @@ def _player_detail_cached(player_id, season):
             with ThreadPoolExecutor(max_workers=8) as ex:
                 for entry in ex.map(_fetch_game_stats, games_list):
                     if entry:
-                        game_log.append(entry)
+                        fresh.append(entry)
+
+        # A rescan only ever adds games. ESPN can miss a player (a name it
+        # spells differently, a timeout on some games), and storing that short
+        # result used to overwrite the full log the weekly CFBD backfill had
+        # written: on 2026-11-28, 922 current-season logs were empty, Tommy
+        # Castellanos's among them. A game the rescan lacks keeps its stored
+        # entry; one it found replaces it.
+        merged = {e['game_id']: e for e in _stale_log if e.get('game_id')}
+        merged.update({e['game_id']: e for e in fresh})
+        _order = {g[0]: i for i, g in enumerate(games_list)}
+        game_log = sorted(merged.values(), key=lambda e: _order.get(e['game_id'], len(_order)))
 
         # Store for next time — completed seasons never change. An empty log
         # is stored too (ESPN has nothing for this player/season), so we don't
-        # re-scan on every view.
+        # re-scan on every view. Never over a longer one: the weekly backfill
+        # may have written a fuller log while this request was scanning.
         connG = get_db()
         try:
             curG = connG.cursor()
@@ -10807,6 +10828,8 @@ def _player_detail_cached(player_id, season):
                 VALUES (%s, %s, %s)
                 ON CONFLICT (player_id, season) DO UPDATE SET
                     log = EXCLUDED.log, updated_at = now()
+                WHERE COALESCE(json_array_length(player_game_logs.log::json), 0)
+                      <= json_array_length(EXCLUDED.log::json)
             ''', (player_id, season, json.dumps(game_log)))
             connG.commit()
         except Exception:
