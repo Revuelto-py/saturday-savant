@@ -4677,9 +4677,8 @@ a.rp-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px
 .fc-why-toggle::-webkit-details-marker { display: none; }
 .fc-why-toggle:hover { color: var(--accent); }
 .fc-why-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
-.fc-why-chev { flex-shrink: 0; transition: transform var(--t-fast); }
+.fc-why-chev { flex-shrink: 0; }
 .fc-why[open] .fc-why-chev { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .fc-why-chev { transition: none; } }
 
 /* One grid, three content-sized columns: label · diverging track · magnitude.
    Auto columns mean no label wraps and no value clips, whatever the teams are
@@ -4765,7 +4764,7 @@ a.rp-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px
 .fsx-toggle:hover { background: rgba(255,255,255,.055); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
 .fsx-toggle:active { background: rgba(255,255,255,.075); }
 .fsx-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.fsx-chev { flex: none; color: var(--accent); transition: transform .22s cubic-bezier(.2,.9,.3,1.2); }
+.fsx-chev { flex: none; color: var(--accent); }
 .fsx[open] > .fsx-toggle .fsx-chev { transform: rotate(90deg); }
 .fsx-toggle-hint { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--text-dim); }
 .fsx-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; padding: 22px 4px 4px; }
@@ -6557,15 +6556,10 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
     display: block; position: relative; width: 100%; padding: 0;
     background: none; border: 2px solid transparent; border-radius: var(--r-md);
     cursor: pointer; text-align: left;
-    /* The authored moment: the field lifts and its rim lights as the pointer
-       arrives, so the picture reads as the way in rather than as decoration.
-       Transform and box-shadow only — the SVG inside never re-lays out. */
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-                box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
-                border-color 160ms ease-out;
+    /* The rim lights as the pointer arrives, so the picture reads as the way in.
+       No lift or easing: the user removed the game page's animations. */
 }
 .dv-field-btn:hover {
-    transform: translateY(-3px);
     border-color: rgba(28,156,240,0.55);
     box-shadow: 0 14px 30px -12px rgba(0,0,0,0.75), 0 0 0 1px rgba(28,156,240,0.18);
 }
@@ -6573,7 +6567,6 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
     outline: none; border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(28,156,240,0.35), 0 14px 30px -12px rgba(0,0,0,0.75);
 }
-.dv-field-btn:active { transform: translateY(-1px); }
 .dv-field { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
 
 /* The affordance rides in the corner of the field rather than below it, so the
@@ -6584,12 +6577,11 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
     padding: 6px 10px; border-radius: var(--r-pill);
     background: rgba(10,11,13,0.74); border: 1px solid rgba(255,255,255,0.16);
     color: #f0f3f5; font-size: 0.75rem; font-weight: 700;
-    opacity: 0; transform: translateY(-4px);
-    transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity: 0;
     pointer-events: none;
 }
 .dv-field-btn:hover .dv-cta,
-.dv-field-btn:focus-visible .dv-cta { opacity: 1; transform: translateY(0); }
+.dv-field-btn:focus-visible .dv-cta { opacity: 1; }
 
 /* ── The drive dialog ─────────────────────────────────────────────────────── */
 .dv-modal { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--s4); }
@@ -6597,18 +6589,13 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
 .dv-scrim {
     position: absolute; inset: 0; background: rgba(0,0,0,0.72);
     backdrop-filter: blur(3px);
-    opacity: 0; transition: opacity 200ms ease-out;
 }
 .dv-dialog {
     position: relative; width: min(760px, 100%); max-height: min(78vh, 720px);
     display: flex; flex-direction: column; overflow: hidden;
     background: var(--bg-card); border: 1px solid var(--border-strong);
     border-radius: var(--r-lg); box-shadow: 0 32px 70px -20px rgba(0,0,0,0.85);
-    opacity: 0; transform: translateY(10px) scale(0.985);
-    transition: opacity 200ms ease-out, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.dv-modal.is-open .dv-scrim { opacity: 1; }
-.dv-modal.is-open .dv-dialog { opacity: 1; transform: translateY(0) scale(1); }
 
 .dv-dialog-head {
     display: flex; align-items: flex-start; gap: var(--s4);
@@ -6672,7 +6659,7 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
     .dv-card { padding: var(--s4); }
     .dv-head { flex-wrap: wrap; }
     .dv-meta { margin-left: 0; width: 100%; justify-content: flex-start; }
-    .dv-cta { opacity: 1; transform: none; }   /* no hover to reveal it on touch */
+    .dv-cta { opacity: 1; }   /* no hover to reveal it on touch */
     .dv-play-row { grid-template-columns: 56px minmax(0, 1fr) 48px; }
     .dv-p-tag { grid-column: 1; }
     .dv-p-down { display: none; }              /* the description repeats the down */
@@ -6680,15 +6667,10 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
 }
 
 @media (hover: none) {
-    .dv-field-btn:hover { transform: none; box-shadow: none; border-color: transparent; }
+    .dv-field-btn:hover { box-shadow: none; border-color: transparent; }
     .dv-close { width: 44px; height: 44px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .dv-field-btn, .dv-cta, .dv-scrim, .dv-dialog { transition-duration: 1ms; }
-    .dv-field-btn:hover { transform: none; }
-    .dv-dialog { transform: none; }
-}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    TEAMS — /teams
@@ -8748,10 +8730,8 @@ a.pp-log-row:focus-visible, a.pp-career-row:focus-visible { outline: 2px solid v
 .pp-lg-foot:focus-visible, .pp-lg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Live dot and the live note under the hero. */
-.gx-dot{width:8px;height:8px;border-radius:50%;background:#ff4d4d;animation:gxPulse 1.6s ease-out infinite}
+.gx-dot{width:8px;height:8px;border-radius:50%;background:#ff4d4d}
 .gx-live-note{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:var(--text-sm);color:var(--text-secondary)}
-@keyframes gxPulse{0%{box-shadow:0 0 0 0 rgba(255,77,77,.6)}70%{box-shadow:0 0 0 10px rgba(255,77,77,0)}100%{box-shadow:0 0 0 0 rgba(255,77,77,0)}}
-@media (prefers-reduced-motion:reduce){.gx-dot{animation:none}}
 
 /* ── Game hero ─────────────────────────────────────────────────────────────
    Each team's colour at its own edge (white_knob: dark enough for white type),
@@ -8823,14 +8803,8 @@ a.hx-name:active{opacity:.72}
 .hx-foot>span+span{box-shadow:inset 1px 0 0 rgba(255,255,255,.2)}
 .hx-foot b{font-weight:700;color:#fff}
 .hx-foot .hx-troph svg{width:14px;height:14px;align-self:center}
-/* The first paint rises in; the live refresh re-inserts these every few seconds,
-   so the class comes off after the entrance and they don't rise again. */
-.hx-enter .hx-team,.hx-enter .hx-mid{animation:hxRise .55s var(--hx-ease) backwards}
-.hx-enter .hx-mid{animation-delay:.08s}
-.hx-enter .hx-num{animation:hxGrow .6s var(--hx-ease) .04s backwards}
-.hx-enter .hx-field,.hx-enter .hx-foot{animation:hxRise .55s var(--hx-ease) .14s backwards}
-@keyframes hxRise{from{opacity:0;transform:translateY(10px)}}
-@keyframes hxGrow{from{opacity:0;transform:scale(.94)}}
+/* No entrance animation on the hero: the user removed the game page's animations
+   (2026-12-05). Only the live field still moves, to show where the ball is. */
 
 /* The field: a trapezoid in perspective, end zones in each team's colour. */
 .hx-field{width:640px;max-width:100%;margin:26px auto -8px}
@@ -8854,7 +8828,6 @@ a.hx-name:active{opacity:.72}
 .hx-fd-nums{position:relative;height:16px;margin-top:5px;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:13px;color:#aeb4ba}
 .hx-fd-nums span{position:absolute;transform:translateX(-50%)}
 @media (prefers-reduced-motion:reduce){
-    .hx-enter .hx-team,.hx-enter .hx-mid,.hx-enter .hx-num,.hx-enter .hx-field,.hx-enter .hx-foot{animation:none}
     .hx-fd-bw,.hx-fd-drv,.hx-fd-ltg,.hx-fd-tint,.hx-fd-glyph,.hx-fd-fl,.hx-fd-g{transition-duration:0s!important}
 }
 
@@ -9928,9 +9901,15 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
    Then the week's movers, the season river (landscape.rank_river), and the
    others receiving votes.
    ═══════════════════════════════════════════════════════════════════════════ */
-.rkp-page { position: relative; isolation: isolate; padding-bottom: 96px; --rkp-ease: cubic-bezier(.16, 1, .3, 1); --rkp-rise: 10px; --rkp-pop: .92; }
+/* No entrance or page-switch animations here: the user removed them (2026-12-05). */
+.rkp-page { position: relative; isolation: isolate; padding-bottom: 96px; --rkp-ease: cubic-bezier(.16, 1, .3, 1); }
+/* The bracket (.bkx-page, which shares the rkp- shell) keeps its own entrance. */
+.bkx-page { --rkp-rise: 10px; --rkp-pop: .92; }
 @keyframes rkp-rise { from { opacity: 0; transform: translateY(var(--rkp-rise)); } }
 @keyframes rkp-pop { from { opacity: 0; transform: scale(var(--rkp-pop)); } }
+@media (prefers-reduced-motion: reduce) { .bkx-page { --rkp-rise: 0px; --rkp-pop: 1; } }
+.bkx-page .rkp-mark { animation: rkp-pop .52s var(--rkp-ease) backwards; }
+html:active-view-transition .bkx-page .rkp-mark { animation: none; }
 .rkp-page::before {
     content: ''; position: absolute; inset: 0 0 auto; height: 800px; z-index: -1; pointer-events: none;
     background: radial-gradient(1000px 640px at 75% -8%, rgba(28,156,240,.12), transparent 60%);
@@ -9941,13 +9920,12 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rkp-final { display: inline-flex; vertical-align: middle; margin-left: 10px; padding: 4px 12px; border-radius: 999px; background: rgba(28,156,240,.16); color: #7cc9fb; font-family: var(--font-body); font-stretch: 100%; font-size: 15px; font-weight: 700; letter-spacing: 0; }
 /* The committee's mark beside its ranking's title; the title and the mark
    carry across the page change to the AP view and back. */
-.rkp-h1-t { view-transition-name: rkp-title; }
-.rkp-mark { width: auto; height: .84em; flex: none; view-transition-name: rkp-mark; animation: rkp-pop .52s var(--rkp-ease) backwards; }
+.rkp-mark { width: auto; height: .84em; flex: none; }
 .rkp-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
 /* The committee's ranking and the AP poll: two views of one page. The
    indicator keeps its name across the page change, so it slides to the other half. */
 .rkp-seg { position: relative; flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 3px; border-radius: 14px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
-.rkp-seg-i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 11px; background: var(--accent); view-transition-name: rkp-seg; }
+.rkp-seg-i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 11px; background: var(--accent); }
 .rkp-seg-i.is-r { transform: translateX(100%); }
 .rkp-seg a { position: relative; display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 16px; border-radius: 11px; color: #c4c8cc; font-size: 13.5px; font-weight: 700; white-space: nowrap; text-decoration: none; transition: transform .16s var(--rkp-ease); }
 .rkp-seg a:hover { color: #fff; }
@@ -9991,7 +9969,7 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rkp-po-g { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .rkp-po-l { font-size: 12px; font-weight: 700; color: var(--text-dim); }
 .rkp-po-row { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.rkp-tok { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; border-radius: 11px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); animation: rkp-pop .42s var(--rkp-ease) backwards; animation-delay: calc(.2s + var(--i, 0) * 45ms); }
+.rkp-tok { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; border-radius: 11px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
 .rkp-tok img { width: 26px; height: 26px; flex: none; object-fit: contain; }
 .rkp-tok-n { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .rkp-sd { min-width: 13px; font-size: 12.5px; font-weight: 800; color: var(--text-dim); text-align: center; font-variant-numeric: tabular-nums; }
@@ -10000,8 +9978,6 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rkp-po-go:hover { color: #fff; background: rgba(28,156,240,.2); }
 .rkp-po-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rkp-po-go:active { transform: scale(.97); }
-.rkp-po-go svg { transition: transform .26s var(--rkp-ease); }
-.rkp-po-go:hover svg { transform: translateX(2px); }
 
 /* The ranking: one row per team, the same columns in both views. Rank,
    movement, the team, the last result the voters saw, this week's game, then
@@ -10013,13 +9989,11 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rkp-lhead { min-height: 46px; font-size: 12.5px; font-weight: 700; color: var(--text-dim); }
 .rkp-lhead > span:first-child { text-align: right; }
 .rkp-list { list-style: none; margin: 0; padding: 0; }
-.rkp-list > li { animation: rkp-rise .44s var(--rkp-ease) backwards; animation-delay: calc(.14s + min(var(--i, 0), 14) * 14ms); }
 .rkp-lrow { position: relative; z-index: 0; min-height: 66px; color: var(--text-primary); text-decoration: none; border-top: 1px solid rgba(255,255,255,.06); background: #0c0d10; }
 .rkp-lrow::before { content: ''; position: absolute; inset: 0; z-index: -1; background: rgba(255,255,255,.04); opacity: 0; transition: opacity .18s ease-out; }
 .rkp-lrow:hover { color: var(--text-primary); }
 .rkp-lrow:hover::before { opacity: 1; }
 .rkp-lrow:active::before { opacity: 1; background: rgba(255,255,255,.07); }
-.rkp-lrow:hover .rkp-team img { transform: scale(1.07); }
 .rkp-lrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
 .rkp-rk { font-family: var(--font-display); font-stretch: 78%; font-weight: 850; font-size: 30px; line-height: .92; letter-spacing: -.02em; text-align: right; color: #fff; font-variant-numeric: tabular-nums; }
 .rkp-m { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 15px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -10028,7 +10002,7 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rkp-m.is-same { color: #7b8288; font-size: 17px; }
 .rkp-m.is-new { font-size: 12.5px; color: #00111f; background: #7cc9fb; }
 .rkp-team { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.rkp-team img, .rkp-nologo { width: 36px; height: 36px; flex: none; object-fit: contain; transition: transform .26s var(--rkp-ease); }
+.rkp-team img, .rkp-nologo { width: 36px; height: 36px; flex: none; object-fit: contain; }
 .rkp-name { display: flex; flex-direction: column; min-width: 0; }
 .rkp-name b { font-size: 16px; font-weight: 750; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rkp-name > span { margin-top: 3px; font-size: 13px; color: #a9afb4; font-variant-numeric: tabular-nums; }
@@ -10056,7 +10030,6 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rkp-foot { margin: 14px 6px 0; max-width: 86ch; font-size: 13px; line-height: 1.6; color: var(--text-dim); }
 .rkp-foot .rkp-hi, .rkp-foot .rkp-lo { font-weight: 700; }
 /* Arriving through the page change, the rows glide instead of rising in. */
-html:active-view-transition .rkp-list > li, html:active-view-transition .rkp-tok, html:active-view-transition .rkp-mark { animation: none; }
 
 /* Movers */
 .rkp-mvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -10087,16 +10060,11 @@ html:active-view-transition .rkp-list > li, html:active-view-transition .rkp-tok
 .rkp-other { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border-radius: 14px; background: #0e1013; color: var(--text-primary); text-decoration: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); transition: transform .16s var(--rkp-ease); }
 .rkp-other:hover { background: var(--bg-subtle); color: #fff; }
 .rkp-other:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rkp-other img { width: 26px; height: 26px; flex: none; object-fit: contain; transition: transform .26s var(--rkp-ease); }
-.rkp-other:hover img { transform: scale(1.08); }
+.rkp-other img { width: 26px; height: 26px; flex: none; object-fit: contain; }
 .rkp-other-n { flex: 1; min-width: 0; font-weight: 650; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rkp-other-p { flex: none; font-size: 12.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rkp-other-p b { font-weight: 750; color: var(--text-primary); }
 
-@media (prefers-reduced-motion: reduce) {
-    .rkp-page { --rkp-rise: 0px; --rkp-pop: 1; }
-    .rkp-lrow:hover .rkp-team img, .rkp-other:hover img, .rkp-po-go:hover svg { transform: none; }
-}
 @media (min-width: 768px) and (max-width: 1099.98px) {
     /* The last result gives way first; this week's game stays. */
     .rkp-ladder:not(.no-next) .rkp-c-last { display: none; }

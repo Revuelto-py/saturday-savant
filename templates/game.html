@@ -296,7 +296,7 @@
 {%- else %}<b class="hx-num">{{ pts }}</b>{% endif %}
 {%- endmacro %}
 {% macro call() %}<a href="/savant-forecast">Savant</a> had {{ fav_ab }} {{ [fc_home, fc_away] | max }}%<span class="hx-chip is-{{ 'hit' if forecast.correct else 'miss' }}">{{ 'Called it' if forecast.correct else ('Upset' if forecast.is_upset else 'Miss') }}</span>{% endmacro %}
-<header class="hx hx--{{ gx_state }} hx-enter"{% if is_live %} data-gid="{{ game[0] }}" data-live-self{% endif %}
+<header class="hx hx--{{ gx_state }}"{% if is_live %} data-gid="{{ game[0] }}" data-live-self{% endif %}
         style="--hx-a:{{ white_knob(away_color) }};--hx-a2:{{ shade(white_knob(away_color), 0.55) }};--hx-h:{{ white_knob(home_color) }};--hx-h2:{{ shade(white_knob(home_color), 0.55) }};--hx-pa:{{ gx_pair[0] }};--hx-ph:{{ gx_pair[1] }}">
     {% if game[10] %}<img class="hx-mark hx-mark--away" src="{{ game[10] }}" alt="" aria-hidden="true" loading="lazy" data-px="500">{% endif %}
     {% if game[9] %}<img class="hx-mark hx-mark--home" src="{{ game[9] }}" alt="" aria-hidden="true" loading="lazy" data-px="500">{% endif %}
@@ -1671,8 +1671,7 @@ if (typeof Plotly !== 'undefined') {
 
         opener = document.activeElement;
         modal.hidden = false;
-        // Next frame so the transition has a start value to ease from.
-        requestAnimationFrame(function () { modal.classList.add('is-open'); });
+        modal.classList.add('is-open');
         document.body.style.overflow = 'hidden';
         modal.querySelector('.dv-close').focus();
         document.addEventListener('keydown', onKey);
@@ -1682,9 +1681,7 @@ if (typeof Plotly !== 'undefined') {
         modal.classList.remove('is-open');
         document.body.style.overflow = '';
         document.removeEventListener('keydown', onKey);
-        var done = function () { modal.hidden = true; };
-        // Match the CSS duration; the guard covers a browser that fires nothing.
-        setTimeout(done, 200);
+        modal.hidden = true;
         if (opener && opener.focus) opener.focus();
     }
 
@@ -1758,7 +1755,6 @@ function switchTab(name, keepHash) {
 
 // The hero's entrance plays once: a live refresh re-inserts its insides every
 // few seconds, and they must not rise in again each time.
-setTimeout(function () { var h = document.querySelector('header.hx'); if (h) h.classList.remove('hx-enter'); }, 1200);
 
 {% if is_live %}
 // Live: ask for this page every 5 seconds while the tab is visible, sending the
