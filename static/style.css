@@ -8764,6 +8764,11 @@ a.pp-log-row:focus-visible, a.pp-career-row:focus-visible { outline: 2px solid v
 .hx-name.n2{font-size:clamp(30px,3vw,38px)}.hx-name.n3{font-size:clamp(26px,2.6vw,32px)}.hx-name.n4{font-size:clamp(22px,2.2vw,27px)}
 a.hx-name:hover{color:#cfe8fb}
 a.hx-name:active{opacity:.72}
+/* The logo link is display:contents so the img stays the flex item (the phone
+   layout orders it above the score); hovering it lights the name it shares a page with. */
+.hx-logo-a{display:contents}
+.hx-team:has(.hx-logo-a:hover) a.hx-name{color:#cfe8fb}
+.hx-logo-a:active .hx-logo{opacity:.6}
 .hx-meta{font-size:15px;color:#d0d4d8;font-variant-numeric:tabular-nums;white-space:nowrap}
 .hx-num{position:relative;flex:none;font-family:var(--font-display);font-stretch:var(--display-stretch);font-size:clamp(128px,14vw,176px);font-weight:850;line-height:.84;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .hx-num small{font-size:.4em;letter-spacing:0}

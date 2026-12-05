@@ -280,7 +280,9 @@
 {% macro name_fit(team) %}{% set w = team.split() | map('length') | max %}{{ 'n1' if w <= 7 else ('n2' if w <= 9 else ('n3' if w <= 11 else 'n4')) }}{% endmacro %}
 {% macro gh_team(side, team, short, logo, is_fbs, rank, rec) %}
 <div class="hx-team">
-    {% if logo %}<img class="hx-logo" src="{{ logo }}" alt="" data-px="300">{% endif %}
+    {#- The logo is a second, bigger way to the team page for touch and mouse; the
+        name stays the one link keyboards and screen readers get. #}
+    {% if logo %}{% if is_fbs %}<a class="hx-logo-a" href="{{ team_url(team, game_season) }}" tabindex="-1" aria-hidden="true">{% endif %}<img class="hx-logo" src="{{ logo }}" alt="" data-px="300">{% if is_fbs %}</a>{% endif %}{% endif %}
     {%- set long = team|length > 11 %}
     {%- set fit = name_fit(team) | trim %}
     {% if is_fbs %}<a class="hx-name {{ fit }}" href="{{ team_url(team, game_season) }}">{% else %}<span class="hx-name {{ fit }}">{% endif -%}
