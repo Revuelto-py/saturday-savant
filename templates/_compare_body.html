@@ -106,7 +106,7 @@
                 {% if not e.is_team and e.logo %}<img src="{{ e.logo }}" alt="" width="20" height="20">{% endif %}
                 <span>{{ e.conference if e.is_team else e.team }}</span>
                 {% if e.pos %}<span class="fo-pill">{{ e.pos }}</span>{% endif %}
-                {% if e.ap %}<span class="fo-pill">AP {{ e.ap }}</span>{% endif %}
+                {% if e.ap %}<span class="fo-pill">{{ e.ap_poll or 'AP' }} {{ e.ap }}</span>{% endif %}
             </p>
             <div class="fo-ctrl">
                 {% if e.season_links|length > 1 %}

@@ -21,7 +21,7 @@
         <div class="dc-hero-row">
             {% if team[6] %}<img src="{{ team[6] }}" alt="{{ team[0] }} logo" class="dc-hero-logo">{% endif %}
             <div>
-                <div class="dc-eyebrow">Projected Depth Chart{% if team_rank %} · AP #{{ team_rank }}{% endif %}</div>
+                <div class="dc-eyebrow">Projected Depth Chart{% if team_rank %} · {{ rank_poll|default('AP') }} #{{ team_rank }}{% endif %}</div>
                 <h1 class="dc-title">{{ team[0] }}</h1>
                 <div class="dc-sub">{{ season }} projected starters · {{ team[1] }}</div>
             </div>

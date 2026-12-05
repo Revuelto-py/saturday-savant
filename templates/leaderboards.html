@@ -315,7 +315,7 @@
         <tr>
             <th class="lb-th lb-th-rank" scope="col">RK</th>
             <th class="lb-th lb-th-player" scope="col">Team</th>
-            <th class="lb-th lb-th-pos" scope="col">AP</th>
+            <th class="lb-th lb-th-pos" scope="col">{{ rank_poll or 'AP' }}</th>
             {% for key, label, tooltip, sortable, fmt in column_defs %}
             <th class="lb-th lb-th-stat stat-header{{ ' lb-th-sorted' if sort_col == key else '' }}{{ ' lb-th-na' if fmt == 'na' else '' }}"
                 scope="col" data-tooltip="{{ tooltip }}"

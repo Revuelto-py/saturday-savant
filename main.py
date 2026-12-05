@@ -798,6 +798,64 @@ def get_committee_rankings(cursor, season):
     return dict(hit)
 
 
+# ── The rank shown beside a team's name: the committee's over the AP ────────
+# Law, set by the user on 2026-12-05: once the CFP committee has ranked a
+# season, its ranking is the number beside every team name on the site (team
+# page, game page, cards, ticker, search, standings, compare, everywhere). The
+# AP poll stands in only before the committee's first release, and for seasons
+# with no committee data. Read team ranks through these, never ap_rankings,
+# unless the page is about the AP poll itself (/rankings' AP view; the bracket
+# keeps its own committee-then-AP rule; the team page's per-season AP history).
+
+def _cfp_week_map(cursor, season):
+    """{ranking week: {team: rank}} of every committee ranking for a season,
+    {} before the first. Cached 10 minutes like the rankings themselves."""
+    key = f'cfp_weeks:{season}'
+    hit = data_cache.get(key)
+    if hit is None:
+        hit = {}
+        try:
+            cursor.execute('SELECT week, team, rank FROM cfp_rankings WHERE season = %s', (season,))
+            for week, team, rank in cursor.fetchall():
+                hit.setdefault(week, {})[team] = rank
+        except psycopg2.Error:
+            cursor.connection.rollback()
+        data_cache.set(key, hit, timeout=600)
+    return {w: dict(r) for w, r in hit.items()}
+
+
+def get_team_ranks(cursor, season=CURRENT_SEASON):
+    """{team: rank} to show beside team names now: the committee's latest top
+    25 once there is one for the season, else the final AP poll."""
+    return get_committee_rankings(cursor, season) or get_ap_rankings(cursor, season)
+
+
+def team_rank_poll(cursor, season=CURRENT_SEASON, week=None, is_post=False):
+    """'CFP' or 'AP': which ranking get_team_ranks (week None) or an as-of
+    lookup from get_rank_week_map (a game's week) is showing, for labels."""
+    cfp = _cfp_week_map(cursor, season)
+    if not cfp:
+        return 'AP'
+    return 'CFP' if week is None or is_post or week >= min(cfp) else 'AP'
+
+
+def get_rank_week_map(cursor, season):
+    """get_ap_week_map with the committee taking over from its first release:
+    every ranking week from then on carries the latest committee ranking at or
+    before it (between releases too, never falling back to the AP), and
+    postseason games carry its final one. Same (regular, final) shape, so
+    ap_asof reads it unchanged."""
+    regular, final = get_ap_week_map(cursor, season)
+    cfp = _cfp_week_map(cursor, season)
+    if not cfp:
+        return regular, final
+    first = min(cfp)
+    for w in sorted(set(regular) | set(cfp)):
+        if w >= first:
+            regular[w] = cfp[max(k for k in cfp if k <= w)]
+    return regular, cfp[max(cfp)]
+
+
 def get_ap_week_map(cursor, season):
     """Every weekly AP poll for a season, for as-of-game-week lookups.
     Returns (regular, final): regular = {ranking_week: {team: rank}},
@@ -961,7 +1019,7 @@ def _compute_conference_standings(cursor, season):
                 h2h.setdefault(t, {}).setdefault(opp, [0, 0])[0 if won else 1] += 1
     cursor.execute('SELECT name, logo_dark FROM teams')
     logos = dict(cursor.fetchall())
-    ap_ranks = get_ap_rankings(cursor, season)
+    ap_ranks = get_team_ranks(cursor, season)
     confs = {}
     for t, c in team_conf.items():
         r = rec[t]
@@ -3615,7 +3673,7 @@ def get_ticker_data():
         # FINAL poll and defaults to CURRENT_SEASON, so once the ticker moved to
         # the active season it was labelling week-1 teams with last January's
         # rankings (Indiana 1, Miami 2 instead of Ohio State 1, Oregon 2).
-        ranks = ap_asof(get_ap_week_map(cursor, season), week, 'POSTSEASON' in stype)
+        ranks = ap_asof(get_rank_week_map(cursor, season), week, 'POSTSEASON' in stype)
         cursor.execute('''
             SELECT g.away_team, g.away_points, g.home_team, g.home_points,
                    ta.abbreviation, th.abbreviation, ta.logo_dark, th.logo_dark,
@@ -4148,8 +4206,8 @@ def _home_briefing(cursor, season, games, forecasts, top, pregame):
             cursor.connection.rollback()
             app.logger.exception('game of the week detail')
 
-    # Upset watch: the best chance to beat a team ranked above you, by the AP
-    # poll (ranked beats unranked) or, against a Savant top-25 team, by Savant
+    # Upset watch: the best chance to beat a team ranked above you, by the
+    # ranking beside names (the committee's once out, else the AP; ranked beats unranked) or, against a Savant top-25 team, by Savant
     # Rating. A game counts once, under whichever ranking gives the underdog
     # the bigger chance, so a favourite by both rankings is never the "upset".
     # Once the slate is done it lists the games the underdog actually won,
@@ -4186,9 +4244,9 @@ def _home_briefing(cursor, season, games, forecasts, top, pregame):
             upsets.append(best)
     upsets.sort(key=lambda u: u['chance'] if done else -u['chance'])
 
-    # Polls vs. the numbers: AP teams the rating rates lowest relative to their
-    # poll spot, and Savant top-25 teams the poll has well below their rating.
-    ap = get_ap_rankings(cursor, season)
+    # Polls vs. the numbers: ranked teams (CFP once out, else AP) the rating rates
+    # lowest relative to their spot, and Savant top-25 teams the poll has well below their rating.
+    ap = get_team_ranks(cursor, season)
     over = sorted((dict(team=t, ap=r, svr=sv[t]) for t, r in ap.items() if t in sv and sv[t] > r),
                   key=lambda x: -(x['svr'] - x['ap']))[:3]
     under = [dict(team=r[0], ap=ap.get(r[0]), svr=sv[r[0]]) for r in sv_rows[:25]
@@ -4224,7 +4282,7 @@ def home(week=None, season_type='regular'):
     conn = get_db()
     try:
         cursor = conn.cursor()
-        ap_rankings = get_ap_rankings(cursor)                  # final poll (leaders/ticker)
+        ap_rankings = get_team_ranks(cursor)                   # CFP once out, else final AP (leaders/ticker)
         # The home page opens on the ACTIVE season's current slate, not on the
         # last season that produced stats. CURRENT_SEASON only advances once a
         # season has results, so in-season it points a year behind: on the
@@ -4232,7 +4290,8 @@ def home(week=None, season_type='regular'):
         # games being played. forward_season() follows the pipeline's own
         # notion of the active year as soon as it has a schedule.
         home_season = forward_season()
-        ap_weekly = get_ap_week_map(cursor, home_season)        # per-week, for game cards
+        ap_weekly = get_rank_week_map(cursor, home_season)      # per-week (CFP over AP), for game cards
+        rank_poll = team_rank_poll(cursor, home_season)
 
         # Every week with a schedule, not just completed ones — otherwise the
         # picker is empty for a season that has not finished a game yet.
@@ -4328,7 +4387,7 @@ def home(week=None, season_type='regular'):
     finally:
         release_db(conn)
     return render_template('home.html',
-        games=games, top_games=top, all_weeks=all_weeks,
+        games=games, top_games=top, all_weeks=all_weeks, rank_poll=rank_poll,
         selected_week=week, season_type=season_type,
         home_season=home_season,
         # "Results" only once the whole slate is in the books; a week still
@@ -4437,7 +4496,7 @@ def games_hub():
         raw_games = cursor.fetchall()
 
         rivalry_map = get_rivalry_map(cursor)
-        ap_weekly = get_ap_week_map(cursor, season)   # poll as-of each game's week
+        ap_weekly = get_rank_week_map(cursor, season)   # CFP over AP, as of each game's week
         games = [build_game_card(row, ap_weekly, rivalry_map) for row in raw_games]
 
         # ── Group the slate by day ──────────────────────────────────────
@@ -4780,7 +4839,7 @@ def _search_enrich_teams(cursor, teams, season):
     if not teams:
         return teams
     rows = {r['name']: r for rs in conference_standings(season).values() for r in rs}
-    ap = get_ap_rankings(cursor, season)
+    ap = get_team_ranks(cursor, season)
     cursor.execute('SELECT team, net_ranking, off_ranking, def_ranking FROM savant_ratings WHERE season = %s',
                    (season,))
     sv = {r[0]: r[1:] for r in cursor.fetchall()}
@@ -4847,6 +4906,7 @@ def _search_games(cursor, team, season):
 def search():
     q = request.args.get('q', '').strip()[:80]
     team_results, player_results, rivalry_results, game_results = [], [], [], []
+    rank_poll = 'AP'
     if q:
         raw, norm = _search_terms(q)
         conn = get_db()
@@ -4862,6 +4922,7 @@ def search():
             game_results = _search_games(cursor, top['name'] if top else None, CURRENT_SEASON)
             _search_enrich_players(cursor, player_results)
             _search_enrich_teams(cursor, team_results, CURRENT_SEASON)
+            rank_poll = team_rank_poll(cursor, CURRENT_SEASON)
         finally:
             release_db(conn)
     # The tab that opens first is the one that answers the query: a school
@@ -4871,7 +4932,7 @@ def search():
     return render_template('search.html', player_results=player_results,
                            team_results=team_results, rivalry_results=rivalry_results,
                            game_results=game_results, query=q, first_tab=first_tab,
-                           season=CURRENT_SEASON)
+                           season=CURRENT_SEASON, rank_poll=rank_poll)
 
 
 @app.route('/leaderboards')
@@ -4912,7 +4973,7 @@ def leaderboards(category='passing'):
         conferences = [r[0] for r in cursor.fetchall() if r[0] not in FCS_CONFS]
         all_teams = get_teams_by_conference(cursor)
 
-        ap_rankings = get_ap_rankings(cursor, season)
+        ap_rankings = get_team_ranks(cursor, season)
         players = []
 
         fcs_in = "','".join(FCS_CONFS)
@@ -5904,6 +5965,7 @@ def leaderboards_teams(category='savant'):
             {conf_sql} {team_sql}
         ''', params)
         page, offset, pagination = _pagination_ctx(page_raw, cursor.fetchone()[0])
+        rank_poll = team_rank_poll(cursor, season)
 
         cursor.execute(f'''
             SELECT
@@ -5990,13 +6052,18 @@ def leaderboards_teams(category='savant'):
                        AND g.home_points IS NOT NULL AND b.spread IS NOT NULL
                   ) bl GROUP BY team
             ) ats ON ats.team = t.name
-            -- ap_rankings now holds every weekly poll (many rows per team), so
-            -- pin to the FINAL poll (postseason if any, else latest regular
-            -- week) — otherwise this join multiplies each ranked team into one
-            -- leaderboard row per week it was ranked. Matches get_ap_rankings().
+            -- The rank beside the name: the committee's latest ranking once
+            -- there is one, else the FINAL AP poll (get_team_ranks). Each side
+            -- is pinned to a single ranking, since both tables hold every week
+            -- and an unpinned join multiplies each ranked team's row.
             LEFT JOIN (
+                SELECT team, rank FROM cfp_rankings
+                WHERE season = {season}
+                  AND week = (SELECT MAX(week) FROM cfp_rankings WHERE season = {season})
+                UNION ALL
                 SELECT team, rank FROM ap_rankings
                 WHERE season = {season}
+                  AND NOT EXISTS (SELECT 1 FROM cfp_rankings WHERE season = {season})
                   AND (season_type, week) = (
                       SELECT season_type, week FROM ap_rankings WHERE season = {season}
                       ORDER BY (season_type = 'postseason') DESC, week DESC LIMIT 1)
@@ -6100,7 +6167,7 @@ def leaderboards_teams(category='savant'):
 
     has_advanced = len(TEAM_COLUMNS[category]['advanced']) > 0
     return render_template('leaderboards.html',
-        mode='team', teams=teams_out, category=category, view=view,
+        mode='team', teams=teams_out, category=category, view=view, rank_poll=rank_poll,
         category_note=category_note,
         season=season, available_seasons=get_available_seasons(),
         conferences=conferences, all_teams=all_teams,
@@ -6124,7 +6191,7 @@ def teams():
         cursor = conn.cursor()
         # The current season's poll (the preseason one before week 1), not last
         # season's final — this grid is the league as it stands now.
-        ap_rankings = get_ap_rankings(cursor, forward_season())
+        ap_rankings = get_team_ranks(cursor, forward_season())
         conf_logos = get_conference_logos(cursor)
         # Exclude FCS programs (present only for opponent-logo lookups on
         # schedule/game pages) so they never surface on this FBS-only grid.
@@ -6223,8 +6290,13 @@ def savant_rating_methodology():
             FROM savant_ratings sr
             JOIN teams t ON t.name = sr.team
             LEFT JOIN (
+                -- The committee's latest ranking once out, else the final AP.
+                SELECT team, rank FROM cfp_rankings
+                WHERE season = %s AND week = (SELECT MAX(week) FROM cfp_rankings WHERE season = %s)
+                UNION ALL
                 SELECT team, rank FROM ap_rankings
                 WHERE season = %s
+                  AND NOT EXISTS (SELECT 1 FROM cfp_rankings WHERE season = %s)
                   AND (season_type, week) = (
                       SELECT season_type, week FROM ap_rankings WHERE season = %s
                       ORDER BY (season_type = 'postseason') DESC, week DESC LIMIT 1)
@@ -6232,10 +6304,11 @@ def savant_rating_methodology():
             WHERE sr.season = %s
             ORDER BY sr.net_ranking
             LIMIT 10
-        ''', (CURRENT_SEASON, CURRENT_SEASON, CURRENT_SEASON))
+        ''', (CURRENT_SEASON,) * 6)
         top10 = [{'team': r[0], 'logo': r[1], 'conf': r[2], 'net': r[3], 'off': r[4],
                   'def': r[5], 'sos': r[6], 'rank': r[7], 'ap': r[8]}
                  for r in cursor.fetchall()]
+        rank_poll = team_rank_poll(cursor, CURRENT_SEASON)
         # COALESCE: SUM() over a season with no rows returns NULL, and the
         # template formats these with '{:,}' — which raised a TypeError and 500'd
         # the page the moment CURRENT_SEASON pointed at a season without ratings.
@@ -6261,7 +6334,7 @@ def savant_rating_methodology():
         release_db(conn)
     svr = _svr_constants()
     dpg = n_drives / (2 * n_games) if n_games else 10.0
-    return render_template('savant_rating.html', top10=top10, season=CURRENT_SEASON,
+    return render_template('savant_rating.html', top10=top10, season=CURRENT_SEASON, rank_poll=rank_poll,
                            n_teams=n_teams, n_drives=n_drives, n_games=n_games,
                            avg_off=avg_off, avg_def=avg_def, svr=svr,
                            fig=_svr_figures(field, games, top10, avg_off, svr, dpg))
@@ -7119,7 +7192,8 @@ def team(team_ref):
                 return redirect('/team/' + _old[0], code=301)
             return render_template('404.html', message=f'Team "{team_ref}" not found.'), 404
 
-        ap_rankings = get_ap_rankings(cursor, season)
+        ap_rankings = get_team_ranks(cursor, season)
+        rank_poll = team_rank_poll(cursor, season)
         team_rank = ap_rankings.get(team_name)
 
         # Championships won in the viewed season (national title first)
@@ -7705,7 +7779,7 @@ def team(team_ref):
                 kick_return_stats=kick_return_stats, punt_return_stats=punt_return_stats,
                 team_adv=team_adv, percentiles=percentiles, sp=sp, svr=svr,
                 svr_week=svr_week,
-                ap_rankings=ap_rankings, team_rank=team_rank,
+                ap_rankings=ap_rankings, team_rank=team_rank, rank_poll=rank_poll,
                 team_awards=team_awards, head_coach=head_coach,
                 recruiting=recruiting, havoc=havoc, conf_logo=conf_logo,
                 team_slug=team_ref,
@@ -7767,10 +7841,11 @@ def team_starters(team_ref):
 
         lineup, starter_meta = project_starters(cursor, team_name, roster)
 
-        team_rank = get_ap_rankings(cursor, CURRENT_SEASON).get(team_name)
+        team_rank = get_team_ranks(cursor, CURRENT_SEASON).get(team_name)
+        rank_poll = team_rank_poll(cursor, CURRENT_SEASON)
         return render_template('starters.html',
                 team=team_info, lineup=lineup, season=season, starter_meta=starter_meta,
-                team_slug=team_ref, team_rank=team_rank)
+                team_slug=team_ref, team_rank=team_rank, rank_poll=rank_poll)
     finally:
         release_db(conn)
 
@@ -8836,7 +8911,8 @@ def game_detail(game_id):
         # AP ranks each team carried INTO this game — the weekly poll as-of the
         # game's week (final poll for postseason), empty until that poll exists.
         _is_post = 'POST' in str(game_info[6] or '').upper()
-        ap_rankings = ap_asof(get_ap_week_map(cursor, game_season), game_info[5], _is_post)
+        ap_rankings = ap_asof(get_rank_week_map(cursor, game_season), game_info[5], _is_post)
+        rank_poll = team_rank_poll(cursor, game_season, game_info[5], _is_post)
         rivalry_name = get_rivalry(cursor, home_team, away_team)
 
         # Scheduled-but-unplayed game (e.g. the 2026 season): there's no box
@@ -8918,7 +8994,7 @@ def game_detail(game_id):
             home_is_fbs=home_is_fbs, away_is_fbs=away_is_fbs,
             # As-of-week ranks (per-season now) — empty until that week's poll
             # exists, so upcoming games show ranks once the poll is out.
-            ap_rankings=ap_rankings, rivalry_name=rivalry_name,
+            ap_rankings=ap_rankings, rank_poll=rank_poll, rivalry_name=rivalry_name,
             is_scheduled=True, is_live=is_live, game_passing=None, hero_date=kick_date,
             live_state=None, live_cards=[], live_version=None,
             kickoff_date=kick_date, kickoff_time=kick_time,
@@ -9660,7 +9736,7 @@ def game_detail(game_id):
         away_team=away_team,
         home_is_fbs=home_is_fbs,
         away_is_fbs=away_is_fbs,
-        ap_rankings=ap_rankings,
+        ap_rankings=ap_rankings, rank_poll=rank_poll,
         espn_game_id=espn_game_id,
         quarters=quarters,
         venue=venue,
@@ -10562,10 +10638,7 @@ def _player_detail_cached(player_id, season):
                 'total':    round(ppa_row[3], 1)  if ppa_row[3] is not None else None,
             }
 
-        cursor.execute('SELECT rank FROM ap_rankings WHERE team=%s AND season=%s ORDER BY week DESC LIMIT 1',
-                       (player['team'], season))
-        ap_row = cursor.fetchone()
-        ap_rank = ap_row[0] if ap_row else None
+        ap_rank = get_team_ranks(cursor, season).get(player['team'])   # CFP once out, else AP
 
         # ── NATIONAL RANKS + PERCENTILES ─────────────────────────────────────────
         # One place builds both the season-stat national ranks and the ordered,
@@ -11647,7 +11720,7 @@ def rivalries_page():
             cursor.execute('SELECT name, abbreviation FROM teams WHERE name = ANY(%s)', (teams,))
             abbr = dict(cursor.fetchall())
         is_post = 'POST' in str(stype).upper()
-        ap = ap_asof(get_ap_week_map(cursor, season), week, is_post)
+        ap = ap_asof(get_rank_week_map(cursor, season), week, is_post)
     finally:
         release_db(conn)
 
@@ -11766,6 +11839,7 @@ def rivalry_history(team_a, team_b):
                        'AND week = (SELECT MAX(week) FROM cfp_rankings WHERE season = %s)',
                        (season, team_a, team_b, season))
         cfp = dict(cursor.fetchall())
+        rank_poll = team_rank_poll(cursor, season)   # the committee's once it has ranked
     finally:
         release_db(conn)
 
@@ -11833,7 +11907,7 @@ def rivalry_history(team_a, team_b):
     if wl(rec.get(team_a)) is not None or wl(rec.get(team_b)) is not None or sa or sb:
         season_rows.append(('Record', rec.get(team_a) or '—', rec.get(team_b) or '—',
                             better(wl(rec.get(team_a)), wl(rec.get(team_b)))))
-        for k, poll in (('AP poll', ap), ('CFP ranking', cfp)):
+        for k, poll in (('CFP ranking', cfp), ('AP poll', ap)):
             if poll.get(team_a) or poll.get(team_b):
                 season_rows.append((k, f'No. {poll[team_a]}' if poll.get(team_a) else '—',
                                     f'No. {poll[team_b]}' if poll.get(team_b) else '—',
@@ -11850,8 +11924,9 @@ def rivalry_history(team_a, team_b):
         # (text, tail): the tail drops on phones, where "5-4 this season"
         # would wrap under one team and not the other.
         r = rec.get(t)
-        if ap.get(t):
-            return (f'No. {ap[t]} AP · {r}' if r else f'No. {ap[t]} AP', '')
+        rk = (cfp if rank_poll == 'CFP' else ap).get(t)
+        if rk:
+            return (f'No. {rk} {rank_poll} · {r}' if r else f'No. {rk} {rank_poll}', '')
         return (r, ' this season') if r else ((tinfo.get(t) or (None, None, ''))[2] or '', '')
 
     ca, cb = team_hex(ta_info[1], '#1c9cf0'), team_hex(tb_info[1], '#8a8f98')
@@ -12652,12 +12727,9 @@ def _compare_data(args):
         cursor = conn.cursor()
 
         def ap_rank(team, yr):
-            # Pinned to the season's final poll: ap_rankings holds every weekly
-            # poll, so an unpinned fetchone would return an arbitrary week.
-            cursor.execute("SELECT rank FROM ap_rankings WHERE season=%s AND team=%s "
-                           "ORDER BY (season_type='postseason') DESC, week DESC LIMIT 1", (yr, team))
-            r = cursor.fetchone()
-            return r[0] if r else None
+            # The season's committee ranking once there is one, else its final
+            # AP poll (get_team_ranks); ap_poll says which, for the label.
+            return get_team_ranks(cursor, yr).get(team)
 
         ents = []
         if mode == 'team':
@@ -12673,7 +12745,7 @@ def _compare_data(args):
                     ents.append({'name': r[0], 'first': '', 'last': r[0], 'full': r[0], 'conference': r[1],
                                  'img': r[2], 'logo': r[2], 'color': r[3], 'alt_color': r[4],
                                  'season': slot_seasons[i], 'years': avail, 'is_team': True,
-                                 'ap': ap_rank(r[0], slot_seasons[i]), 'url': team_url(r[0], slot_seasons[i])})
+                                 'ap': ap_rank(r[0], slot_seasons[i]), 'ap_poll': team_rank_poll(cursor, slot_seasons[i]), 'url': team_url(r[0], slot_seasons[i])})
         else:
             ids = [arg(f'p{i}', int) for i in (1, 2)]
             info, years = {}, {}
@@ -12701,7 +12773,7 @@ def _compare_data(args):
                              'first': r[1] or '', 'last': r[2] or '', 'full': f'{r[1] or ""} {r[2] or ""}'.strip(),
                              'team': r[3], 'pos': r[4], 'img': r[6], 'logo': r[7], 'color': r[8], 'alt_color': r[9],
                              'conference': r[10], 'season': eff, 'years': ys or [eff], 'is_team': False,
-                             'ap': ap_rank(r[3], eff), 'url': player_url(r[0], eff)})
+                             'ap': ap_rank(r[3], eff), 'ap_poll': team_rank_poll(cursor, eff), 'url': player_url(r[0], eff)})
 
         group = None
         if mode == 'player' and ents:
@@ -12729,7 +12801,7 @@ def _compare_data(args):
         if mode == 'team' and e.get('conference'):
             bits = [e['conference']]
         if e.get('ap'):
-            bits.append(f"AP {e['ap']}")
+            bits.append(f"{e.get('ap_poll') or 'AP'} {e['ap']}")
         e['meta'] = ', '.join(b for b in bits if b)
 
     ctx = {'mode': mode, 'season': season, 'ents': ents, 'group': group, 'current_season': CURRENT_SEASON,

@@ -82,7 +82,7 @@
                 {% set rec = (t.wins ~ '-' ~ t.losses) if t.wins is not none else '' %}
                 {% set figs = [] %}
                 {% if rec %}{% set _ = figs.append((rec, 'Record, ' ~ t.conf_wins ~ '-' ~ t.conf_losses ~ ' in conference')) %}{% endif %}
-                {% if t.ap %}{% set _ = figs.append(('No. ' ~ t.ap, 'AP poll')) %}{% endif %}
+                {% if t.ap %}{% set _ = figs.append(('No. ' ~ t.ap, rank_poll|default('AP') ~ (' ranking' if rank_poll|default('AP') == 'CFP' else ' poll'))) %}{% endif %}
                 {% if t.svr %}{% set _ = figs.append((ordinal(t.svr), 'Savant Rating')) %}{% endif %}
                 {% if t.svr_off %}{% set _ = figs.append((ordinal(t.svr_off), 'Savant offense')) %}{% endif %}
                 {% if t.svr_def %}{% set _ = figs.append((ordinal(t.svr_def), 'Savant defense')) %}{% endif %}
@@ -94,7 +94,7 @@
                     <span class="srch-crest">{% if t.logo %}<img src="{{ t.logo }}" alt="" width="40" height="40" loading="lazy">{% endif %}</span>
                     <span class="srch-name"><b>{{ t.name }}</b><span>{{ conf }}</span></span>
                     <span class="srch-team">{% if rec %}{{ rec }}{% if t.conf_wins is not none %}, {{ t.conf_wins }}-{{ t.conf_losses }} conf{% endif %}{% endif %}</span>
-                    <span class="srch-stat">{% if t.ap %}<span class="srch-pill">AP No. {{ t.ap }}</span>{% endif %}{% if t.svr %} Savant <b>{{ ordinal(t.svr) }}</b>{% endif %}</span>
+                    <span class="srch-stat">{% if t.ap %}<span class="srch-pill">{{ rank_poll|default('AP') }} No. {{ t.ap }}</span>{% endif %}{% if t.svr %} Savant <b>{{ ordinal(t.svr) }}</b>{% endif %}</span>
                     {{ chev }}
                 </a>
                 {% endfor %}

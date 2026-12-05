@@ -241,7 +241,7 @@
         </div>
         <div class="svr-db-card">
             <div class="svr-db">
-                <div class="svr-db-head" aria-hidden="true"><span>Team</span><span class="svr-db-axis">{% for v in range(0, 51, 10) %}<span style="left:{{ v * 2 }}%">{{ v }}</span>{% endfor %}</span><span class="svr-db-r">Net</span><span class="svr-db-r svr-db-hide">SOS</span><span class="svr-db-r svr-db-hide">AP</span></div>
+                <div class="svr-db-head" aria-hidden="true"><span>Team</span><span class="svr-db-axis">{% for v in range(0, 51, 10) %}<span style="left:{{ v * 2 }}%">{{ v }}</span>{% endfor %}</span><span class="svr-db-r">Net</span><span class="svr-db-r svr-db-hide">SOS</span><span class="svr-db-r svr-db-hide">{{ rank_poll|default('AP') }}</span></div>
                 {% for t in top10 %}
                 {% set p_off = [[t.off, 0]|max, 50]|min * 2 %}
                 {% set p_def = [[t.def, 0]|max, 50]|min * 2 %}

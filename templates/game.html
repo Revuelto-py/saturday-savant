@@ -286,7 +286,7 @@
     {% if is_fbs %}<a class="hx-name {{ fit }}" href="{{ team_url(team, game_season) }}">{% else %}<span class="hx-name {{ fit }}">{% endif -%}
     {% if rank %}<span class="hx-sm hx-rk">{{ rank }}</span>{% endif %}<span{% if long %} class="hx-lg"{% endif %}>{{ team }}</span>{% if long %}<span class="hx-sm">{{ short }}</span>{% endif %}
     {%- if is_fbs %}</a>{% else %}</span>{% endif %}
-    <span class="hx-meta">{% if rank %}<span class="hx-lg">No. {{ rank }} AP{% if rec %} · {% endif %}</span>{% endif %}{% if rec %}{{ rec[0] }}-{{ rec[1] }}{% else %}&nbsp;{% endif %}</span>
+    <span class="hx-meta">{% if rank %}<span class="hx-lg">No. {{ rank }} {{ rank_poll|default('AP') }}{% if rec %} · {% endif %}</span>{% endif %}{% if rec %}{{ rec[0] }}-{{ rec[1] }}{% else %}&nbsp;{% endif %}</span>
 </div>
 {% endmacro %}
 {% macro gh_num(side) %}

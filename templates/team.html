@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_passing_chart.html" as pc %}
 {% block title %}{{ team[0] }} · Saturday Savant{% endblock %}
-{% block og_title %}{{ team[0] }}{% if team_rank %} (AP #{{ team_rank }}){% endif %} · Saturday Savant{% endblock %}
+{% block og_title %}{{ team[0] }}{% if team_rank %} ({{ rank_poll|default('AP') }} #{{ team_rank }}){% endif %} · Saturday Savant{% endblock %}
 {% block og_description %}{{ team[0] }} — {{ team[1] }}{% if has_games %} · {{ record[0] }}-{{ record[1] }} in {{ season }}{% elif is_upcoming_season and projected_record %} · {{ season }} projection {{ projected_record.display }}{% endif %}{% if svr %} · Net Savant {{ '%+.1f'|format(svr.net_rating) }}{% endif %}. Ratings, stats, and roster on Saturday Savant.{% endblock %}
 {% block og_image %}{{ team[3] or team[6] or (request.url_root ~ 'static/logo-512.png') }}{% endblock %}
 
@@ -56,7 +56,7 @@
         <div class="th-row">
             {% if team[6] %}<img src="{{ team[6] }}" alt="{{ team[0] }} logo" class="th-logo" data-px="280">{% endif %}
             <div class="th-id">
-                {% if team_rank %}<span class="th-rank" style="color: {{ th_ink }}">No. {{ team_rank }} AP</span>{% endif %}
+                {% if team_rank %}<span class="th-rank" style="color: {{ th_ink }}">No. {{ team_rank }} {{ rank_poll|default('AP') }}</span>{% endif %}
                 <h1 class="th-name">{{ team[0] }}</h1>
                 {% if has_games %}
                 <span class="th-record">{{ record[0] }}-{{ record[1] }}{% if team_conf_record and (team_conf_record.conf_wins + team_conf_record.conf_losses) > 0 %}, {{ team_conf_record.conf_wins }}-{{ team_conf_record.conf_losses }} {{ team_season_conf or team[1] }}{% endif %}</span>

@@ -70,7 +70,7 @@
         <div class="gc-team{{ ' winner' if won else '' }}{{ ' is-fav' if pct is not none and pct >= 0.5 else '' }}">
             {% if g[side ~ '_logo'] %}<img src="{{ g[side ~ '_logo'] }}" alt="" loading="lazy">{% else %}<span class="gc-logo-gap"></span>{% endif %}
             <span class="gc-name">
-                {% if g[side ~ '_rank'] %}<span class="gc-rank"><span class="sr-only">AP rank </span>{{ g[side ~ '_rank'] }}</span>{% endif %}{{ g[side] }}
+                {% if g[side ~ '_rank'] %}<span class="gc-rank"><span class="sr-only">Ranked No. </span>{{ g[side ~ '_rank'] }}</span>{% endif %}{{ g[side] }}
             </span>
             {% if pct is not none %}<span class="gc-pct"><span class="sr-only">Savant Forecast </span>{{ '%.0f' % (pct * 100) }}%</span>{% endif %}
             <span class="gc-score" {{ 'data-live-' ~ side }}>{% if state != 'upcoming' %}{{ g[side ~ '_pts'] }}{% endif %}</span>
