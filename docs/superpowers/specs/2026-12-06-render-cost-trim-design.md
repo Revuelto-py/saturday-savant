@@ -28,9 +28,11 @@ the Hobby allowance of 5 GB).
 
 ## Design
 
-1. **One cron instead of three.** `pipeline/fetch_scores.py` already runs every
-   10 minutes and carries the hourly rankings rider and the disk watchdog. Two
-   more riders, the same way:
+1. **One cron instead of three.** The scores job (every 10 minutes) gets the
+   command `python3 pipeline/cron_tick.py`, a stdlib-only parent that runs
+   each job as its own process, one after another. (Revised 2026-12-06: the
+   first cut ran them as children of `fetch_scores.py`, and the first run
+   was OOM-killed at 512 MB.)
    - `pipeline/refresh_stats.py` on every run. Its gate exits in about a second
      when nothing finished; `MAX_EMPTY_RETRIES` 8 → 12 keeps its two-hour retry
      window at the faster cadence.

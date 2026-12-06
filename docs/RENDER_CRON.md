@@ -9,19 +9,23 @@ runs the whole weekly chain automatically: fetch → derive → precompute, via
 
 Render bills **every cron job a $1 monthly minimum** however little it runs, and
 the three jobs below together ran about $0.50 of compute a month. So since
-December 2026 there is **one** cron job, `saturday-savant-scores`, and the other
-two ride it from `pipeline/fetch_scores.py`'s `__main__`:
+December 2026 there is **one** cron job, `saturday-savant-scores`, with the
+command **`python3 pipeline/cron_tick.py`**, schedule `*/10 * * * *`:
 
 | What | When | Was |
 |---|---|---|
-| scores (`fetch_scores.py` itself) | every run, `*/10 * * * *` | its own job |
-| AP rankings | the :30 run each hour | already a rider |
+| scores (`fetch_scores.py`) | every run | the same job's whole command |
+| AP rankings | the :30 run each hour, inside `fetch_scores.py` | already a rider |
+| disk watchdog (`lib/db_guard.py`) | every run, inside `fetch_scores.py` | already a rider |
 | stats + percentiles (`refresh_stats.py`) | every run, after scores | `*/15` job of its own |
 | weekly chain (`run_weekly.sh`) | the run that **started** Sunday 12:00–12:09 UTC | `0 12 * * 0` job of its own |
-| disk watchdog (`lib/db_guard.py`) | every run, last | already a rider |
 
-- Each rider runs even when the scores pass fails; a stats or chain failure
-  fails the run, so Render's failure email still arrives.
+- **Each job is its own process, one after another**, under a stdlib-only
+  parent, so 512 MB holds one at a time. The first cut ran the stats refresh as
+  a child of `fetch_scores.py` (cfbd already loaded) and was OOM-killed
+  (2026-12-06). Don't nest them again.
+- Every job runs even when an earlier one fails; any failure fails the run, so
+  Render's failure email still arrives.
 - The weekly slot is judged by when the run started, so a slow scores pass or
   stats refresh cannot push the chain out of its own slot.
 - While the chain runs (~25–35 min, an hour at worst) the next scores runs wait;

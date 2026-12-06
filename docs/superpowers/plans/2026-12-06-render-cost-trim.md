@@ -28,6 +28,8 @@
 
 ### Task 1: Stats and weekly riders on the scores cron
 
+> Revised after the first deploy OOM-killed at 512 MB: the riders live in `pipeline/cron_tick.py` (stdlib-only parent, one process at a time), not in `fetch_scores.py`. The cron command becomes `python3 pipeline/cron_tick.py`.
+
 **Files:**
 - Modify: `pipeline/fetch_scores.py` (module docstring, new riders next to `refresh_rankings`, `__main__` block)
 - Modify: `pipeline/refresh_stats.py:95` (`MAX_EMPTY_RETRIES` 8 → 12, comment says 10-minute cadence)
