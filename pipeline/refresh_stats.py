@@ -90,9 +90,9 @@ SEASON = int(_args[0]) if _args else current_cfb_season()
 MIN_PAYLOAD_RATIO = 0.80
 
 # How many times to re-check a finished game before accepting that CFBD has
-# nothing more for it. At a 15-minute cadence this is two hours, comfortably
+# nothing more for it. At a 10-minute cadence this is two hours, comfortably
 # longer than the gap between a final and its box score being published.
-MAX_EMPTY_RETRIES = 8
+MAX_EMPTY_RETRIES = 12
 
 # Rows per INSERT. Large enough that the round trips stop mattering, small
 # enough that one statement's parameters stay well inside libpq's limits.

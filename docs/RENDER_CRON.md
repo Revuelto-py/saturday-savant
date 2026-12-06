@@ -5,6 +5,42 @@ scheduler in the repo (only the web `Procfile`). This sets up the one place that
 runs the whole weekly chain automatically: fetch → derive → precompute, via
 [`run_weekly.sh`](run_weekly.sh).
 
+## One cron job since 2026-12 (read this first)
+
+Render bills **every cron job a $1 monthly minimum** however little it runs, and
+the three jobs below together ran about $0.50 of compute a month. So since
+December 2026 there is **one** cron job, `saturday-savant-scores`, and the other
+two ride it from `pipeline/fetch_scores.py`'s `__main__`:
+
+| What | When | Was |
+|---|---|---|
+| scores (`fetch_scores.py` itself) | every run, `*/10 * * * *` | its own job |
+| AP rankings | the :30 run each hour | already a rider |
+| stats + percentiles (`refresh_stats.py`) | every run, after scores | `*/15` job of its own |
+| weekly chain (`run_weekly.sh`) | the run that **started** Sunday 12:00–12:09 UTC | `0 12 * * 0` job of its own |
+| disk watchdog (`lib/db_guard.py`) | every run, last | already a rider |
+
+- Each rider runs even when the scores pass fails; a stats or chain failure
+  fails the run, so Render's failure email still arrives.
+- The weekly slot is judged by when the run started, so a slow scores pass or
+  stats refresh cannot push the chain out of its own slot.
+- While the chain runs (~25–35 min, an hour at worst) the next scores runs wait;
+  nothing kicks off 06:00–14:00 UTC, so there is nothing for them to do.
+- `MAX_EMPTY_RETRIES` in `refresh_stats.py` went 8 → 12, so its retry window is
+  still two hours at the 10-minute cadence.
+- The scores job needs **every env var the chain needs**. On 2026-12-06 both
+  jobs had the same three (`DATABASE_URL`, `CFBD_API_KEY`, `ADMIN_KEY`) and
+  both ran on 512 MB, so nothing moved. Neither had the R2 set (step 7 below),
+  so the chain's non-fatal headshot step cannot run on Render until those are
+  added to the scores job.
+- If the Sunday chain fails (CFBD 5xx at step 1 happens), nothing retries it
+  automatically: re-run it with `bash run_weekly.sh` locally or via the scores
+  job's Render Shell.
+
+The setup sections below describe the three original jobs and still explain
+why each schedule is what it is; only the "create a separate job" steps are
+superseded. Check: `python3 tools/check_cron_riders.py`.
+
 ## What runs
 
 `run_weekly.sh` runs, in order (`set -e` aborts on any failure):
@@ -409,8 +445,8 @@ run that found nothing because CFBD had not posted yet. The gate then closed
 over its own miss and those stats would have waited for the *next* game.
 
 So the marker only advances once something actually lands. To stop that
-becoming an endless midweek poll there is a retry budget: `MAX_EMPTY_RETRIES=8`,
-two hours at this cadence, comfortably longer than the gap between a final and
+becoming an endless midweek poll there is a retry budget: `MAX_EMPTY_RETRIES=12`,
+two hours at the 10-minute cadence it has ridden since 2026-12, comfortably longer than the gap between a final and
 its box score. A retry that finds no new player rows also **stops before the
 team stage**, since the same finished game feeds both — so a retry costs two
 CFBD reads, not a full table rewrite.

@@ -1,9 +1,11 @@
 """Refresh game scores + completion for the active season, every few minutes.
 
-Two riders travel with it, both non-fatal and both here because this is the one
-job that runs constantly: missing game summaries get backfilled, and the AP
-rankings fetch runs on one slot per hour (see `refresh_rankings`). Scores are
-the job; if either rider fails the scores still land.
+Riders travel with it because this is the one job that runs constantly: missing
+game summaries get backfilled and the AP rankings fetch runs on one slot per
+hour (see `refresh_rankings`), both non-fatal. Since 2026-12 it is also the only
+Render cron job: the stats refresh runs after every pass and the weekly chain on
+the Sunday 12:00 UTC run (see `run_weekly`); either failing fails the run.
+Scores are the job; if a rider fails the scores still land.
 
 Why this exists separately from pipeline/fetch_data.py: that script is the weekly
 DESTRUCTIVE refresh (it DELETEs the season's games / player_stats / player_ppa
@@ -210,6 +212,49 @@ def refresh_rankings(now=None):
         err = (proc.stderr or '').strip().splitlines()[-1:] or ['no stderr']
         print(f'rankings: exited {proc.returncode} — {err[0]}', flush=True)
     return True
+
+
+# ── The other two jobs ride this one (2026-12) ───────────────────────────────
+# Render bills every cron job a $1 monthly minimum however little it runs, and
+# the three jobs together ran about $0.50 of compute a month. So the stats
+# refresh and the weekly chain, each a cron job of its own until December 2026,
+# now run from this job's __main__. Both stream to this run's log, and a
+# failure of either fails the run, so Render's failure email still arrives.
+
+# The slot is judged by when this run STARTED, not when the rider is reached:
+# the scores pass and the stats refresh run first and can take minutes, and a
+# chain that is late to its own slot simply would not run that week.
+STARTED = datetime.datetime.now(datetime.timezone.utc)
+
+
+def is_weekly_slot(t):
+    """Sunday 12:00-12:09 UTC (08:00 ET), the old weekly cron's `0 12 * * 0`.
+    Saturday's last game ends ~03:30 ET, and nothing kicks off 06:00-14:00 UTC,
+    so the scores runs this chain holds up have nothing to do."""
+    return t.weekday() == 6 and t.hour == 12 and t.minute < 10
+
+
+def refresh_stats():
+    """Season totals + percentiles (pipeline/refresh_stats.py), every run.
+    Its own gate exits in about a second when nothing has finished. The timeout
+    keeps a stuck run from holding up the next scores pass; it counts as a
+    failure, and the stats marker only advances on a write, so the next run
+    simply tries again."""
+    script = os.path.join(ROOT, 'pipeline', 'refresh_stats.py')
+    try:
+        return subprocess.run([sys.executable, script], timeout=600).returncode
+    except subprocess.TimeoutExpired:
+        print('stats: timed out after 600s', flush=True)
+        return 1
+
+
+def run_weekly(started=None):
+    """The weekly chain (run_weekly.sh) on the Sunday 12:00 UTC run; 0 otherwise.
+    No timeout, as when it was its own job: Render ends a run at 12 hours."""
+    if not is_weekly_slot(started or STARTED):
+        return 0
+    return subprocess.run(['bash', os.path.join(ROOT, 'run_weekly.sh')],
+                          env={**os.environ, 'PYTHON': sys.executable}).returncode
 
 
 def has_live_window(cur, season):
@@ -473,8 +518,12 @@ if __name__ == '__main__':
     # The disk watchdog rides this job because it runs every ten minutes all
     # year and is demonstrably alive (lib/db_guard.py; the 2026-11-21 outage).
     # It runs even when main() fails, and an over-size database fails the run.
+    # So do the stats and weekly riders: they were separate jobs until 2026-12
+    # and must not start depending on the scores pass.
     try:
         rc = main()
     finally:
+        stats = refresh_stats()
+        weekly = run_weekly()
         guard = db_guard.check()
-    sys.exit(rc or guard)
+    sys.exit(rc or stats or weekly or guard)

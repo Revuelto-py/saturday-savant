@@ -315,8 +315,14 @@ _rl_lock = _Lock()
 _rl_last_prune = [0.0]
 
 def _client_ip():
-    # Behind Render's proxy the connecting address is the proxy; the real
-    # client is the first hop of X-Forwarded-For.
+    # Cloudflare sets CF-Connecting-IP to the visitor and overwrites any value a
+    # client sends. Render's edge is Cloudflare, and since 2026-12 the domain's
+    # own Cloudflare proxy can sit in front of it too; preferring this header
+    # keeps the limiter from lumping readers together under a proxy address.
+    cf = request.headers.get('CF-Connecting-IP', '').strip()
+    if cf:
+        return cf
+    # Otherwise (local dev): the first hop of X-Forwarded-For.
     xff = request.headers.get('X-Forwarded-For', '')
     if xff:
         return xff.split(',')[0].strip()
