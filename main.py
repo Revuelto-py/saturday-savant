@@ -8681,6 +8681,229 @@ def _preview_team(team, season):
     return out
 
 
+# ── Upcoming game, below the hero (canvas "Upcoming game page redesign", A) ──
+# Each possession is one offense against the defense it meets: the same seven
+# measures on both sides, as FBS percentiles (direction-corrected, so higher is
+# always better). (label, key suffix, how to show the raw value, how a
+# sentence names it)
+_POSS_ROWS = [('EPA per play', 'ppa', 'epa', 'EPA per play'),
+              ('Success rate', 'success_rate', 'pct', 'success rate'),
+              ('Explosiveness', 'explosiveness', 'num', 'explosiveness'),
+              ('Pass EPA', 'pass_ppa', 'epa', 'pass EPA'),
+              ('Rush EPA', 'rush_ppa', 'epa', 'rush EPA'),
+              ('Pass success', 'pass_sr', 'pct', 'pass success'),
+              ('Rush success', 'rush_sr', 'pct', 'rush success')]
+
+
+def _ordinal(n):
+    n = int(n)
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _a_pct(n):
+    """'a 26th-percentile' but 'an 88th-percentile', 'an 11th-percentile'."""
+    n = int(n)
+    return f"{'an' if str(n).startswith('8') or n in (11, 18) else 'a'} {_ordinal(n)}-percentile"
+
+
+def _adv_txt(v, kind):
+    if v is None:
+        return '—'
+    if kind == 'epa':
+        return ('+' if v > 0 else '−' if v < 0 else '') + f'{abs(v):.3f}'
+    return f'{v:.1f}%' if kind == 'pct' else f'{v:.3f}'
+
+
+def _possession(off_name, def_name, off, dfn):
+    """One possession: rows of offense vs defense percentiles, and the two
+    sentences above them (who leads how many, then the exception)."""
+    rows = []
+    for label, key, kind, say in _POSS_ROWS:
+        o, d = off['pct'].get('off_' + key), dfn['pct'].get('def_' + key)
+        if o is None or d is None:
+            continue
+        rows.append({'label': label, 'say': say, 'o': o, 'd': d, 'diff': abs(o - d),
+                     'ov': _adv_txt(off['adv'].get('off_' + key), kind),
+                     'dv': _adv_txt(dfn['adv'].get('def_' + key), kind),
+                     'edge': 'o' if o > d else ('d' if d > o else '')})
+    out = {'rows': rows, 'lead': '', 'rest': ''}
+    if not rows:
+        return out
+    n = len(rows)
+    od = sum(r['edge'] == 'o' for r in rows)
+    dd = sum(r['edge'] == 'd' for r in rows)
+    o_s, d_s = f'{off_name}’s', f'{def_name}’s'
+    if dd == n:
+        b = max(rows, key=lambda r: r['o'])
+        out['lead'] = f'{d_s} defense rates higher on all {n}.'
+        out['rest'] = f"{o_s} best measure, {b['say']} ({_ordinal(b['o'])}), meets {_a_pct(b['d'])} defense."
+    elif od == n:
+        b = max(rows, key=lambda r: r['d'])
+        out['lead'] = f'{o_s} offense rates higher on all {n}.'
+        out['rest'] = f"{d_s} best measure, {b['say']} ({_ordinal(b['d'])}), meets {_a_pct(b['o'])} offense."
+    elif dd >= od:
+        out['lead'] = f'{d_s} defense leads {dd} of {n}.'
+        if od:
+            b = max(rows, key=lambda r: r['o'] - r['d'])
+            out['rest'] = (f"The exception is {b['say']}: {off_name} is {_ordinal(b['o'])}, against {_a_pct(b['d'])} defense."
+                           if od == 1 else f"{o_s} biggest edge is {b['say']}: {_ordinal(b['o'])} against {_ordinal(b['d'])}.")
+    else:
+        out['lead'] = f'{o_s} offense leads {od} of {n}.'
+        if dd:
+            b = max(rows, key=lambda r: r['d'] - r['o'])
+            out['rest'] = (f"The exception is {b['say']}: {def_name}’s defense is {_ordinal(b['d'])}, against {_a_pct(b['o'])} offense."
+                           if dd == 1 else f"{d_s} biggest edge is {b['say']}: {_ordinal(b['d'])} against {_ordinal(b['o'])}.")
+    return out
+
+
+def _starter_full(slot, cmp):
+    """A starter's season in one line for the personnel lists, from the same
+    comparison numbers the starters block uses."""
+    v = {c['k']: c for c in cmp or []}
+    if not any(c.get('v') for c in v.values()):
+        return 'No stats this season'
+    d = lambda k: v[k]['d'] if k in v else '0'
+    pos = slot.rstrip('123')
+    if pos == 'QB':
+        return f"{d('Pass yards')} yds · {d('Pass TD')} TD · {d('Interceptions')} INT"
+    if pos == 'RB':
+        return f"{d('Rush yards')} yds · {d('Yards / carry')} a carry · {d('Rush TD')} TD"
+    if pos in ('WR', 'TE'):
+        return f"{d('Receptions')} rec · {d('Receiving yards')} yds · {d('Receiving TD')} TD"
+    if pos in ('CB', 'S'):
+        return f"{d('Tackles')} tkl · {d('Interceptions')} INT · {d('Passes defended')} PD"
+    sacks = d('Sacks')
+    return f"{d('Tackles')} tkl · {d('Tackles for loss')} TFL · {sacks} sack{'' if sacks == '1' else 's'}"
+
+
+def _forecast_case(fc):
+    """The forecast as a tug of war: every push toward each side, biggest at the
+    centre, on one scale so the longer side is the favourite. None without a v2
+    breakdown."""
+    s = (fc or {}).get('contrib')
+    if not isinstance(s, dict) or not s.get('rows'):
+        return None
+    side = lambda t: sorted((r for r in s['rows'] if r['toward'] == t and r['pts'] > 0), key=lambda r: -r['pts'])
+    a, h = side('away'), side('home')
+    ap, hp = round(sum(r['pts'] for r in a), 1), round(sum(r['pts'] for r in h), 1)
+    scale = max(ap, hp, 1.0) * 1.04
+    seg = lambda r: {'label': r['label'], 'pts': r['pts'], 'w': round(r['pts'] / scale * 100, 2)}
+    return {'a_pull': ap, 'h_pull': hp, 'net': round(abs(ap - hp), 1),
+            'a_segs': [seg(r) for r in reversed(a)], 'h_segs': [seg(r) for r in h],
+            'big_a': seg(a[0]) if a else None, 'big_h': seg(h[0]) if h else None}
+
+
+_IN_WORDS = {1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 9: 'nine', 10: 'ten', 20: '20', 19: '19'}
+
+
+def _forecast_sure(t):
+    """"How sure is 66%?": the forecasts nearest this one and how often their
+    favourite won, as a count, a share of 100 squares and a plain fraction."""
+    if not t:
+        return None
+    won, n = t.get('near_won'), t.get('near_n')
+    if not n:
+        here = next((b for b in t['buckets'] if b['here']), None)
+        if not here:
+            return None
+        won, n = round(here['won'] * here['n'] / 100), here['n']
+    p = won / n
+    num, den = min(((1, 2), (3, 5), (2, 3), (3, 4), (4, 5), (5, 6), (9, 10), (19, 20)),
+                   key=lambda f: abs(f[0] / f[1] - p))
+    return {'won': won, 'n': n, 'squares': round(p * 100), 'near': bool(t.get('near_n')),
+            'phrase': f'About {_IN_WORDS[num]} in {_IN_WORDS[den]}.'}
+
+
+# One line under each forecast input in the upcoming game's ledger, saying what
+# the number is. describe_sheet keeps its own notes (neutral site, everything
+# else), which win over these; the final page's sheet is left as it was.
+_PREGAME_NOTES = {'home': 'The home team’s edge', 'elo': 'This season’s games, as an Elo rating',
+                  'ret_prod': 'Share of last year’s output back', 'papg': 'Per game against FBS teams',
+                  'ppg': 'Per game against FBS teams', 'recruit': 'Four-year class average',
+                  'last': 'SP+, with Savant beside it'}
+
+
+def _pregame_detail(away, home, season, forecast, fc_trust, preview, starters):
+    """Everything the upcoming-game page shows below the hero that the template
+    can't read straight off the forecast, the previews and the starters: the
+    tug-of-war numbers, the calibration count, both possessions, both seasons'
+    results, common opponents and the last meetings."""
+    out = {'case': _forecast_case(forecast), 'sure': _forecast_sure(fc_trust),
+           'results': {'away': [], 'home': []}, 'common': [], 'meetings': [], 'series': '',
+           'rivalry_url': None, 'dark': {}, 'notes': _PREGAME_NOTES}
+    if preview and preview.get('away') and preview.get('home'):
+        out['poss'] = [dict(_possession(away, home, preview['away'], preview['home']), off='away'),
+                       dict(_possession(home, away, preview['home'], preview['away']), off='home')]
+    for unit in (starters or {}).values():
+        for slot, p in unit.items():
+            p['full'] = _starter_full(slot, p.get('cmp'))
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        for key, team in (('away', away), ('home', home)):
+            cur.execute("""
+                SELECT g.id, g.home_team = %s, CASE WHEN g.home_team = %s THEN g.away_team ELSE g.home_team END,
+                       CASE WHEN g.home_team = %s THEN g.home_points ELSE g.away_points END,
+                       CASE WHEN g.home_team = %s THEN g.away_points ELSE g.home_points END,
+                       COALESCE(g.neutral_site, 0), o.abbreviation, o.logo_dark
+                  FROM games g
+                  LEFT JOIN teams o ON o.name = CASE WHEN g.home_team = %s THEN g.away_team ELSE g.home_team END
+                 WHERE g.season = %s AND g.completed = 1 AND (g.home_team = %s OR g.away_team = %s)
+                   AND g.home_points IS NOT NULL AND g.away_points IS NOT NULL
+                 ORDER BY g.start_date, g.id""", (team, team, team, team, team, season, team, team))
+            out['results'][key] = [{
+                'id': gid, 'opp': opp, 'ab': (ab or '').strip() or opp[:4].upper(), 'logo': logo,
+                'where': 'vs' if (is_home or neutral) else 'at', 'us': us, 'them': them, 'won': us > them}
+                for gid, is_home, opp, us, them, neutral, ab, logo in cur.fetchall()]
+        cur.execute("""SELECT g.season, g.home_team, g.home_points, g.away_points, COALESCE(g.neutral_site, 0), g.id
+                         FROM games g
+                        WHERE ((g.home_team = %s AND g.away_team = %s) OR (g.home_team = %s AND g.away_team = %s))
+                          AND g.completed = 1 AND g.home_points IS NOT NULL
+                        ORDER BY g.start_date DESC NULLS LAST LIMIT 3""", (away, home, home, away))
+        for yr, h, hp, ap, neutral, gid in cur.fetchall():
+            a_pts, h_pts = (ap, hp) if h == home else (hp, ap)
+            out['meetings'].append({'id': gid, 'season': yr, 'a': a_pts, 'h': h_pts,
+                                    'where': 'Neutral site' if neutral else f'at {h}'})
+        cur.execute('SELECT name, slug, color FROM teams WHERE name = ANY(%s)', ([away, home],))
+        info = {n: (s, c) for n, s, c in cur.fetchall()}
+        if all(info.get(t, (None,))[0] for t in (away, home)):
+            out['rivalry_url'] = f'/rivalry/{info[away][0]}/{info[home][0]}'
+        # Dark primaries (navy, crimson) keep their colour and get a faint light
+        # edge so the bar still reads on the black card. Same fallbacks as game.html.
+        for k, t, fb in (('away', away, '#7f1d1d'), ('home', home, '#1e3a5f')):
+            out['dark'][k] = _srgb_lum(_to_rgb(team_hex((info.get(t) or (None, None))[1], fb))) < 0.12
+    except Exception:
+        conn.rollback()
+    finally:
+        release_db(conn)
+
+    # Teams both sides have played, in the order the away team met them.
+    by = {k: {} for k in out['results']}
+    for k, games in out['results'].items():
+        for g in games:
+            by[k].setdefault(g['opp'], []).append(g)
+    for opp, games in by['away'].items():
+        if opp in by['home'] and opp not in (away, home):
+            out['common'].append({'opp': opp, 'logo': games[0]['logo'], 'away': games, 'home': by['home'][opp]})
+    for k in ('away', 'home'):
+        gs = [g for c in out['common'] for g in c[k]]
+        out['common_rec_' + k] = (sum(g['won'] for g in gs), sum(not g['won'] for g in gs))
+    common = {c['opp'] for c in out['common']}
+    for games in out['results'].values():
+        for g in games:
+            g['common'] = g['opp'] in common
+
+    m = out['meetings']
+    if len(m) >= 2:
+        a_won = [g['a'] > g['h'] for g in m]
+        if all(a_won) or not any(a_won):
+            who = away if a_won[0] else home
+            w = sum(max(g['a'], g['h']) for g in m)
+            l = sum(min(g['a'], g['h']) for g in m)
+            out['series'] = f"{who} has won the last {len(m)} meetings, by a combined {w}–{l}."
+    return out
+
+
 def _game_boxstats(game_id):
     """Stored team box stats for one game, keyed 'home'/'away'.
 
@@ -8987,10 +9210,16 @@ def game_detail(game_id):
         # Savant Forecast — precomputed weekly by pipeline/predict_games.py; a game
         # without a row (e.g. FCS opponent) simply shows no forecast block.
         forecast = _pregame_forecast(game_id, home_team, away_team)
+        fc_trust = forecast_trust(forecast['fav_prob']) if forecast else None
+        preview = {'away': _preview_team(away_team, game_season),
+                   'home': _preview_team(home_team, game_season)}
+        # Projected starters for both sides. Only FBS teams have a projection;
+        # an FCS opponent leaves its side out.
+        starters = {'away': _game_starters(away_team, game_season) if away_is_fbs else {},
+                    'home': _game_starters(home_team, game_season) if home_is_fbs else {}}
         html = render_template('game.html',
             game=game_info, home_team=home_team, away_team=away_team,
-            forecast=forecast,
-            fc_trust=forecast_trust(forecast['fav_prob']) if forecast else None,
+            forecast=forecast, fc_trust=fc_trust,
             home_is_fbs=home_is_fbs, away_is_fbs=away_is_fbs,
             # As-of-week ranks (per-season now) — empty until that week's poll
             # exists, so upcoming games show ranks once the poll is out.
@@ -9011,12 +9240,8 @@ def game_detail(game_id):
             # read on the game. Only assembled for games not yet played.
             market=_game_market(game_id),
             weather=_game_weather(game_id),
-            preview={'away': _preview_team(away_team, game_season),
-                     'home': _preview_team(home_team, game_season)},
-            # Projected starters for both sides, position against position. Only
-            # FBS teams have a projection; an FCS opponent leaves the block out.
-            starters={'away': _game_starters(away_team, game_season) if away_is_fbs else {},
-                      'home': _game_starters(home_team, game_season) if home_is_fbs else {}},
+            preview=preview, starters=starters,
+            pre=_pregame_detail(away_team, home_team, game_season, forecast, fc_trust, preview, starters),
             # The stacked mobile comparison loses the left/right mapping the
             # mirrored desktop rows carry, so each row states its own side.
             # teams.abbreviation is what the ticker already uses.

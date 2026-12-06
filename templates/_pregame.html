@@ -1,0 +1,270 @@
+{# ── UPCOMING GAME, below the hero ─────────────────────────────────────────
+   What someone wants before kickoff, in order: why Savant leans the way it
+   does and how far to trust it, how each offense matches the defense it meets
+   and who lines up, then how both teams got here. Included from game.html,
+   so it reads that page's variables (colours, abbreviations, the forecast).
+   Data that isn't a straight read of forecast / preview / starters comes from
+   _pregame_detail() in main.py as `pre`. #}
+{% set side_of = {
+    'away': {'name': away_team, 'ab': a_ab, 'color': away_color, 'logo': game[10], 'dark': pre.dark.get('away'), 'rec': rec_away},
+    'home': {'name': home_team, 'ab': h_ab, 'color': home_color, 'logo': game[9], 'dark': pre.dark.get('home'), 'rec': rec_home} } %}
+{% set chev %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{% endset %}
+
+<div class="pga">
+
+{# ── 1 · The forecast, as a case ────────────────────────────────────────── #}
+<section class="dark-card pga-card pga-fc" aria-labelledby="pga-fc-h">
+    {% if forecast %}
+    {% set fav = 'home' if fc_home >= fc_away else 'away' %}
+    {% set fav_pct = [fc_home, fc_away] | max %}
+    <header class="pga-head">
+        <h2 class="section-header" id="pga-fc-h">{% if fc_home == fc_away %}Why Savant calls it even{% else %}Why Savant has {{ side_of[fav].name }} at {{ fav_pct }}%{% endif %}</h2>
+        <a class="pga-link pga-lg" href="/savant-forecast">How the forecast works{{ chev }}</a>
+    </header>
+    <div class="pga-fc-grid">
+        <div class="pga-fc-main">
+            {% set c = pre.case %}
+            {% if c %}
+            {% set a_fav = c.a_pull > c.h_pull %}
+            <div class="pga-pulls">
+                <div class="pga-pull">
+                    {% if side_of.away.logo %}<img src="{{ side_of.away.logo }}" alt="" width="30" height="30" data-px="60">{% endif %}
+                    <div><b class="pga-pull-n{{ ' is-lead' if a_fav }}">{{ '%.1f' % c.a_pull }}</b><span>points toward {{ away_team }}</span></div>
+                </div>
+                <div class="pga-pull pga-pull--h">
+                    <div><b class="pga-pull-n{{ ' is-lead' if not a_fav }}">{{ '%.1f' % c.h_pull }}</b><span>points toward {{ home_team }}</span></div>
+                    {% if side_of.home.logo %}<img src="{{ side_of.home.logo }}" alt="" width="30" height="30" data-px="60">{% endif %}
+                </div>
+            </div>
+            <div class="pga-tug" role="img" aria-label="{{ away_team }}’s inputs push {{ '%.1f' % c.a_pull }} points, {{ home_team }}’s {{ '%.1f' % c.h_pull }}; net {{ '%.1f' % c.net }} toward {{ side_of[fav].name }}">
+                <div class="pga-tug-half pga-tug-half--a">{% for s in c.a_segs %}<i class="{{ 'is-dark' if side_of.away.dark }}" title="{{ s.label }} {{ '%.1f' % s.pts }}" style="width:{{ s.w }}%;background:{{ away_color }}"></i>{% endfor %}</div>
+                <div class="pga-tug-half">{% for s in c.h_segs %}<i class="{{ 'is-dark' if side_of.home.dark }}" title="{{ s.label }} {{ '%.1f' % s.pts }}" style="width:{{ s.w }}%;background:{{ home_color }}"></i>{% endfor %}</div>
+                <span class="pga-tug-mid"></span>
+            </div>
+            <div class="pga-tug-labels" aria-hidden="true">
+                {% if c.big_a %}<span class="pga-tug-l pga-tug-l--a" style="min-width:{{ c.big_a.w / 2 }}%"><b>{{ c.big_a.label }}</b> {{ '%.1f' % c.big_a.pts }}</span>{% endif %}
+                {% if c.big_h %}<span class="pga-tug-l pga-tug-l--h"><b>{{ c.big_h.label }}</b> {{ '%.1f' % c.big_h.pts }}</span>{% endif %}
+                <span class="pga-tug-even">even</span>
+            </div>
+            <p class="pga-net"><b>Net {{ '%.1f' % c.net }} toward {{ side_of[fav].name }},</b> so {{ '%.1f' % (forecast.fav_prob * 100) }}% to {{ '%.1f' % (100 - forecast.fav_prob * 100) }}%. Each bar is one input’s push in percentage points, starting from an even game.</p>
+
+            <table class="pga-ledger">
+                <thead><tr>
+                    <th scope="col"><span class="pga-lg">Input, biggest push first</span><span class="pga-sm">Input</span></th>
+                    <th scope="col" class="is-num"><span class="pga-lg">{{ away_team }}</span><span class="pga-sm">{{ a_ab }}</span></th>
+                    <th scope="col" class="is-num"><span class="pga-lg">{{ home_team }}</span><span class="pga-sm">{{ h_ab }}</span></th>
+                    <th scope="col" class="is-num">Push</th>
+                </tr></thead>
+                <tbody>
+                {% for r in forecast.contrib.rows %}
+                {% set t = side_of[r.toward] %}
+                <tr>
+                    <th scope="row">{{ r.label }}{% set note = r.note or pre.notes.get(r.key) %}{% if note %}<span class="pga-note">{{ note }}</span>{% endif %}</th>
+                    {% for v in (r.a, r.h) %}
+                    <td class="is-num">{% if v.txt %}<b class="{{ 'is-edge' if v.edge }}">{{ v.txt }}</b>{% if v.cap %}<span class="pga-cap">{{ v.cap }}</span>{% endif %}{% else %}<span class="pga-none">—</span>{% endif %}</td>
+                    {% endfor %}
+                    <td class="is-num pga-push">{% if r.pts >= 0.05 %}<span><i class="{{ 'is-dark' if t.dark }}" style="background:{{ t.color }}"></i>+{{ '%.1f' % r.pts }} {{ t.ab }}</span>{% else %}<span class="pga-none">0.0</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% elif forecast.contrib %}
+            <div class="pga-why">{{ forecast_why(forecast, forecast.favorite, False) }}</div>
+            {% endif %}
+            <a class="pga-link pga-sm" href="/savant-forecast">How the forecast works{{ chev }}</a>
+        </div>
+
+        <aside class="pga-fc-side" aria-label="How far to trust it">
+            {% if pre.sure %}
+            <h3 class="pga-h3">How sure is {{ fav_pct }}%?</h3>
+            <p class="pga-copy">Of the {{ '{:,}'.format(pre.sure.n) }} games Savant called {{ 'within five points of this one' if pre.sure.near else 'at this level' }}, the favorite won <b>{{ '{:,}'.format(pre.sure.won) }}</b>. {{ pre.sure.phrase }}</p>
+            <div class="pga-waffle-row">
+                <div class="pga-waffle" role="img" aria-label="{{ pre.sure.squares }} of 100 squares filled: favorites won {{ pre.sure.won }} of {{ pre.sure.n }} similar forecasts">
+                    {%- for i in range(100) %}<i{% if i < pre.sure.squares %} class="is-on"{% endif %}></i>{% endfor -%}
+                </div>
+                <div class="pga-waffle-key"><span><i class="is-on"></i>Favorite won</span><span><i></i>Upset</span></div>
+            </div>
+            {% endif %}
+            {% if fc_trust and fc_trust.buckets %}
+            <div class="pga-cal">
+                <div class="pga-mini">Every level, across {{ '{:,}'.format(fc_trust.n) }} graded FBS games</div>
+                {% for b in fc_trust.buckets %}
+                <div class="pga-cal-row{{ ' is-here' if b.here }}">
+                    <span>{{ b.label }}</span>
+                    <span class="pga-cal-bar"><i style="width:{{ b.won | round(1) }}%"></i></span>
+                    <span class="pga-cal-v">{{ b.won | round | int }}%</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% set pshare = forecast.contrib.pre_share if forecast.contrib is mapping else none %}
+            {% if pshare is not none %}
+            {% set pre_pct = (pshare * 100) | round | int %}
+            <h3 class="pga-h3 pga-gap">What it leans on</h3>
+            <div class="pga-lean" aria-hidden="true"><i style="flex:{{ 100 - pre_pct }}"></i><i style="flex:{{ pre_pct }}"></i></div>
+            <div class="pga-lean-key"><span><b>{{ 100 - pre_pct }}%</b> this season’s results</span><span><b>{{ pre_pct }}%</b> last season and roster</span></div>
+            {% endif %}
+            <div class="pga-vegas"><span>Vegas line</span><b>{% if vegas %}{{ vegas }}{% if market.total %}, O/U {{ '%g' % market.total }}{% endif %}{% else %}Not posted yet{% endif %}</b></div>
+        </aside>
+    </div>
+    {% else %}
+    <header class="pga-head"><h2 class="section-header" id="pga-fc-h">Savant Forecast</h2></header>
+    <p class="pga-copy">No forecast is available for this game yet.</p>
+    {% endif %}
+</section>
+
+{# ── 2 · The matchup: each possession, then who lines up ───────────────── #}
+{% if pre.poss and (pre.poss[0].rows or pre.poss[1].rows) %}
+<div class="pga-sec">
+    <div class="pga-sec-head">
+        <h2 class="section-header">The matchup</h2>
+        <span class="pga-sub">Each offense against the defense it faces, then who lines up</span>
+    </div>
+    <div class="pga-poss-grid">
+    {% for ps in pre.poss %}
+    {% set o = side_of[ps.off] %}{% set d = side_of['home' if ps.off == 'away' else 'away'] %}
+    {% set o_st = starters.get(ps.off) or {} %}{% set d_st = starters.get('home' if ps.off == 'away' else 'away') or {} %}
+    <section class="dark-card pga-card pga-poss" aria-label="When {{ o.name }} has the ball">
+        <header class="pga-poss-head">
+            {% if o.logo %}<img src="{{ o.logo }}" alt="" width="36" height="36" data-px="72">{% endif %}
+            <div><h3 class="pga-h3 pga-poss-h">When {{ o.name }} has the ball</h3><p class="pga-sub">{{ o.name }} offense against {{ d.name }}’s defense</p></div>
+        </header>
+        {% if ps.lead %}<p class="pga-copy pga-poss-say"><b>{{ ps.lead }}</b> {{ ps.rest }}</p>{% endif %}
+        <div class="pga-key">
+            <span><i class="{{ 'is-dark' if o.dark }}" style="background:{{ o.color }}"></i>{{ o.ab }} offense</span>
+            <span><i class="{{ 'is-dark' if d.dark }}" style="background:{{ d.color }}"></i>{{ d.ab }} defense</span>
+            <span>FBS percentile · higher is better</span>
+        </div>
+        {% for r in ps.rows %}
+        <div class="pga-prow">
+            <div class="pga-prow-k"><b>{{ r.label }}</b><span>{{ r.ov }} · {{ r.dv }}</span></div>
+            <div class="pga-prow-bars" role="img" aria-label="{{ r.label }}: {{ o.name }} offense {{ r.o }}th percentile, {{ d.name }} defense {{ r.d }}th">
+                <span><i class="{{ 'is-dark' if o.dark }}" style="width:{{ r.o }}%;background:{{ o.color }}"></i></span>
+                <span><i class="{{ 'is-dark' if d.dark }}" style="width:{{ r.d }}%;background:{{ d.color }}"></i></span>
+            </div>
+            <div class="pga-prow-n"><b class="{{ 'is-lead' if r.o >= r.d }}">{{ r.o }}</b><b class="{{ 'is-lead' if r.d >= r.o }}">{{ r.d }}</b></div>
+            <div class="pga-prow-e{{ ' is-even' if not r.edge }}">{{ o.ab if r.edge == 'o' else (d.ab if r.edge == 'd' else 'Even') }}{% if r.diff %}<span>+{{ r.diff }}</span>{% endif %}</div>
+        </div>
+        {% endfor %}
+        {% if o_st and d_st %}
+        {% macro people(st, slots, t) %}
+            {% for slot in slots %}{% set p = st.get(slot) %}{% if p %}
+            <a class="pga-pl" href="{{ player_url(p.idx, game_season) }}">
+                <span class="pga-pl-pos">{{ slot | replace('1','') | replace('2','') | replace('3','') }}</span>
+                <span class="pga-face" style="--tint:{{ white_knob(t.color) }}">{% if p.headshot %}<img src="{{ p.headshot }}" alt="" loading="lazy" decoding="async" width="47" height="34">{% else %}<span aria-hidden="true">{{ (p.first[:1] if p.first else '') ~ (p.name[:1] if p.name else '') }}</span>{% endif %}</span>
+                <span class="pga-pl-who"><b>{{ p.first }} {{ p.name }}</b><span>{{ p.full }}</span></span>
+            </a>
+            {% endif %}{% endfor %}
+        {% endmacro %}
+        <div class="pga-people">
+            <div>
+                <h4 class="pga-people-h">{{ o.name }} on offense</h4>
+                {{ people(o_st, ['QB','RB','WR1','WR2','WR3','TE'], o) }}
+                <p class="pga-fine">The offensive line is left out: there are no individual stats for linemen.</p>
+            </div>
+            <div>
+                <h4 class="pga-people-h">{{ d.name }} on defense</h4>
+                {{ people(d_st, ['DE1','DT1','DT2','DE2','LB1','LB2','LB3','CB1','CB2','S1','S2'], d) }}
+            </div>
+        </div>
+        {% endif %}
+    </section>
+    {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{# ── 3 · How they got here ───────────────────────────────────────────────── #}
+{% if pre.results.away or pre.results.home %}
+<section class="dark-card pga-card pga-form" aria-labelledby="pga-form-h">
+    <header class="pga-head">
+        <h2 class="section-header" id="pga-form-h">How they got here</h2>
+        {% if pre.common %}<span class="pga-sub pga-lg"><i class="pga-outline-key"></i>Outlined: teams both have played</span>{% endif %}
+    </header>
+    {% for k in ('away', 'home') %}
+    {% set t = side_of[k] %}{% set games = pre.results[k] %}
+    <div class="pga-team">
+        <div class="pga-team-id">
+            {% if t.logo %}<img src="{{ t.logo }}" alt="" width="28" height="28" data-px="56">{% endif %}
+            <div>
+                <div class="pga-team-n">{{ t.name }}{% if t.rec %} <span>{{ t.rec[0] }}–{{ t.rec[1] }}</span>{% endif %}</div>
+                {% if games %}<div class="pga-mini">Last three: {% for g in games[-3:] %}<b class="{{ 'is-w' if g.won else 'is-l' }}">{{ 'W' if g.won else 'L' }}</b>{{ ' ' if not loop.last }}{% endfor %}</div>{% endif %}
+            </div>
+            <span class="pga-swipe"><span class="pga-swipe-t">Swipe</span><span class="pga-swipe-m">Scroll</span> for all {{ games | length }}{{ chev }}</span>
+        </div>
+        {% if games %}
+        <div class="pga-chips-wrap"><div class="pga-chips">
+            {% for g in games %}
+            <a class="pga-chip{{ ' is-common' if g.common }}" href="/game/{{ g.id }}" title="{{ g.where }} {{ g.opp }}">
+                <span class="pga-chip-o">{{ g.where }} {{ g.ab }}</span>
+                {% if g.logo %}<img src="{{ g.logo }}" alt="" width="22" height="22" loading="lazy" data-px="44">{% else %}<span class="pga-chip-nl"></span>{% endif %}
+                <span class="pga-chip-s"><b class="{{ 'is-w' if g.won else 'is-l' }}">{{ 'W' if g.won else 'L' }}</b> {{ g.us }}–{{ g.them }}</span>
+            </a>
+            {% endfor %}
+        </div></div>
+        {% else %}
+        <p class="pga-mini">No games played yet this season.</p>
+        {% endif %}
+    </div>
+    {% endfor %}
+
+    {% if pre.common or pre.meetings %}
+    <div class="pga-lower{{ ' is-one' if not (pre.common and pre.meetings) }}">
+        {% if pre.common %}
+        {% macro res(gs) %}{% for g in gs %}<span class="pga-res"><b class="{{ 'is-w' if g.won else 'is-l' }}">{{ 'W' if g.won else 'L' }}</b> {{ g.us }}–{{ g.them }} <span>{{ g.where }}</span></span>{% endfor %}{% endmacro %}
+        <div>
+            <h3 class="pga-h3">Common opponents</h3>
+            <table class="pga-common">
+                <thead><tr>
+                    <th scope="col">Opponent</th>
+                    <th scope="col">{{ a_ab }} · {{ pre.common_rec_away[0] }}–{{ pre.common_rec_away[1] }}</th>
+                    <th scope="col">{{ h_ab }} · {{ pre.common_rec_home[0] }}–{{ pre.common_rec_home[1] }}</th>
+                </tr></thead>
+                <tbody>
+                {% for c in pre.common %}
+                <tr>
+                    <th scope="row"><span>{% if c.logo %}<img src="{{ c.logo }}" alt="" width="20" height="20" loading="lazy" data-px="40">{% endif %}{{ c.opp }}</span></th>
+                    <td>{{ res(c.away) }}</td>
+                    <td>{{ res(c.home) }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+        {% if pre.meetings %}
+        <div>
+            <h3 class="pga-h3">Last meetings</h3>
+            {% for m in pre.meetings %}
+            <a class="pga-meet" href="/game/{{ m.id }}">
+                <span class="pga-meet-k">{{ m.season }} · {{ m.where }}</span>
+                <span class="pga-meet-s"><span class="{{ 'is-lead' if m.a > m.h }}">{{ a_ab }} {{ m.a }}</span>, <span class="{{ 'is-lead' if m.h > m.a }}">{{ h_ab }} {{ m.h }}</span></span>
+            </a>
+            {% endfor %}
+            {% if pre.series %}<p class="pga-fine">{{ pre.series }}</p>{% endif %}
+            {% if pre.rivalry_url %}<a class="pga-link" href="{{ pre.rivalry_url }}">Full head-to-head{{ chev }}</a>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+<script>
+/* A results row that runs past its card shows a "Swipe for all N" hint, and
+   fades at the right edge until it is scrolled to the end. */
+(function () {
+    document.querySelectorAll('.pga-chips').forEach(function (el) {
+        var team = el.closest('.pga-team'), wrap = el.parentNode;
+        function upd() {
+            var over = el.scrollWidth - el.clientWidth > 4;
+            team.classList.toggle('has-more', over);
+            wrap.classList.toggle('is-more', over && el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+        }
+        upd();
+        el.addEventListener('scroll', upd, { passive: true });
+        window.addEventListener('resize', upd);
+    });
+})();
+</script>
+{% endif %}
+
+</div>
