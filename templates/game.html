@@ -247,7 +247,7 @@
    kickoff) inside the hero, so the band under it is for wider screens. #}
 {% set gx_state = 'live' if is_live else ('pre' if is_scheduled else 'final') %}
 {% set gx_pair = hero_pair(away_color, home_color) %}
-{% set gx_week = notes if notes else ('Postseason' if is_post else 'Week ' ~ week_num) %}
+{% set gx_week = 'Postseason' if is_post else 'Week ' ~ week_num %}
 {% set ab = team_abbr or {} %}
 {% set a_ab = ab.get('away') or away_team %}
 {% set h_ab = ab.get('home') or home_team %}
@@ -355,32 +355,23 @@
             <div class="hx-qt-r hx-qt-t" role="row"><span role="rowheader">{{ a_ab if side == 'away' else h_ab }}</span>{% for i in range(num_p) %}{% if i < qs|length %}<span role="cell">{{ qs[i] | int }}</span>{% else %}<span role="cell" class="is-dim">–</span>{% endif %}{% endfor %}<b role="cell" class="is-tot{{ ' is-lost' if lost }}">{{ total if total is not none else 0 }}</b></div>
             {% endfor %}
         </div>
-        {% elif is_scheduled %}
-        {% set cols = (['Savant'] if forecast and forecast.margin is not none else []) + (['Vegas'] if m is not none else []) + (['Total'] if market and market.total else []) %}
-        {% if cols %}
-        <div class="hx-sm hx-qt hx-qt--odds" role="table" aria-label="The lines before kickoff" style="--n:{{ cols|length }}">
-            <div class="hx-qt-r hx-qt-h" role="row"><span role="columnheader"><span class="sr-only">Team</span></span>{% for c in cols %}<span role="columnheader">{{ c }}</span>{% endfor %}</div>
-            {% for side in ['away', 'home'] %}
-            <div class="hx-qt-r hx-qt-t" role="row"><span role="rowheader">{{ a_ab if side == 'away' else h_ab }}</span>
-                {%- if 'Savant' in cols %}{% set mg = forecast.margin | abs %}<span role="cell">{{ 'PK' if mg < 1.5 else (('−' if side == fc_fav else '+') ~ ('%.0f' % mg)) }}</span>{% endif %}
-                {%- if 'Vegas' in cols %}<span role="cell">{{ 'PK' if m|abs < 0.5 else (('−' if (m > 0) == (side == 'home') else '+') ~ ('%g' % (m|abs))) }}</span>{% endif %}
-                {%- if 'Total' in cols %}<span role="cell">{{ ('O ' if side == 'away' else 'U ') ~ ('%g' % market.total) }}</span>{% endif -%}
-            </div>
-            {% endfor %}
-        </div>
-        {% endif %}
         {% endif %}
 
-        {% if not is_live and (venue_line or wx or rivalry_name or notes or tv_broadcast or fc_margin or vegas) %}
-        {# Phone-hidden items come last so the dots between items never lead a line. #}
-        <div class="hx-foot">
+        {#- The same facts on every screen. Desktop puts a live game's in the top bar
+            (.hx-where), so that copy is phone-only. On a phone the lines before
+            kickoff start their own row (.hx-br). #}
+        {% set foot_info = venue_line or wx or (tv_broadcast and not game_final) or (rivalry_name and game_final) or notes %}
+        {% set foot_lines = is_scheduled and (fc_margin or vegas) %}
+        {% if foot_info or foot_lines %}
+        <div class="hx-foot{{ ' hx-foot--live' if is_live }}">
             {% if venue_line %}<span>{{ venue_line }}</span>{% endif %}
             {% if wx %}<span>{% if is_scheduled %}<b>Forecast</b>{% endif %}{{ wx }}</span>{% endif %}
             {% if tv_broadcast and not game_final %}<span>On {{ tv_broadcast }}</span>{% endif %}
-            {% if rivalry_name and not is_scheduled %}<span class="hx-troph">{{ trophy }}{{ rivalry_name }}</span>{% endif %}
-            {% if notes %}<span class="hx-lg">{{ notes }}</span>{% endif %}
-            {% if is_scheduled and fc_margin %}<span class="hx-lg"><b><a href="/savant-forecast">Savant Forecast</a></b>{{ fc_margin }}</span>{% endif %}
-            {% if is_scheduled and vegas %}<span class="hx-lg"><b>Vegas</b>{{ vegas }}{% if market.total %}, O/U {{ '%g' % market.total }}{% endif %}</span>{% endif %}
+            {% if rivalry_name and game_final %}<span class="hx-troph">{{ trophy }}{{ rivalry_name }}</span>{% endif %}
+            {% if notes %}<span>{{ notes }}</span>{% endif %}
+            {% if foot_info and foot_lines %}<i class="hx-br" aria-hidden="true"></i>{% endif %}
+            {% if is_scheduled and fc_margin %}<span><b><a href="/savant-forecast">Savant Forecast</a></b>{{ fc_margin }}</span>{% endif %}
+            {% if is_scheduled and vegas %}<span><b>Vegas</b>{{ vegas }}{% if market.total %}, O/U {{ '%g' % market.total }}{% endif %}</span>{% endif %}
         </div>
         {% endif %}
     </div>
