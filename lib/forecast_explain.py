@@ -336,3 +336,64 @@ def describe_sheet(sheet):
             'home_prob': _sig(sheet.get('logit', 0.0)),
             'games_min': int(round(sheet.get('games_min') or 0)),
             'pre_share': sheet.get('pre_share')}
+
+
+def mirror_contrib(c):
+    """A stored breakdown seen from the other side, for a game whose home and
+    away were swapped after it was predicted (CFBD re-designates neutral-site
+    games, a conference title game among them). Everything stored is
+    home-perspective, so every push changes sign and each input's two sides
+    trade places. The home row's neutral-site flag describes the game, not a
+    side, so it stays where describe_sheet looks for it."""
+    if isinstance(c, dict) and c.get('v') == 2:
+        rows = []
+        for r in c.get('rows', []):
+            r = dict(r, pts=0.0 - r.get('pts', 0.0), logit=0.0 - r.get('logit', 0.0))
+            if r.get('key') != 'home':
+                r['h'], r['a'] = r.get('a') or {}, r.get('h') or {}
+            rows.append(r)
+        return dict(c, rows=rows, logit=0.0 - c.get('logit', 0.0))
+    if isinstance(c, list):     # v1: {key, logit, raw}, raw a home-minus-away difference
+        return [dict(r, logit=0.0 - r.get('logit', 0.0), raw=0.0 - r.get('raw', 0.0)) for r in c]
+    return c
+
+
+def reorient_predictions(cur):
+    """Turn every prediction whose game has since swapped home and away (the
+    same two teams, the other way round) to match the games row, and return
+    how many there were. The grader and every page pair home_prob with
+    games.home_team, so a stale side reads the forecast backwards and grades a
+    right call as a miss. `correct` is about teams, not sides, so it stays."""
+    cur.execute("SELECT to_regclass('game_predictions') IS NOT NULL")
+    if not cur.fetchone()[0]:
+        return 0
+    cur.execute('''SELECT p.game_id, p.home_prob, p.predicted_margin, p.home_won, p.contrib
+                     FROM game_predictions p JOIN games g ON g.id = p.game_id
+                    WHERE p.home_team = g.away_team AND p.away_team = g.home_team''')
+    rows = cur.fetchall()
+    for gid, prob, margin, won, contrib in rows:
+        cur.execute('''UPDATE game_predictions
+                          SET home_team = away_team, away_team = home_team,
+                              home_prob = %s, predicted_margin = %s, home_won = %s, contrib = %s
+                        WHERE game_id = %s''',
+                    (None if prob is None else round(1 - prob, 4),
+                     None if margin is None else 0.0 - margin,
+                     None if won is None else 1 - won,
+                     None if contrib is None else json.dumps(mirror_contrib(contrib)), gid))
+    return len(rows)
+
+
+if __name__ == '__main__':
+    # Mirroring must leave the forecast itself alone: same pushes, other side.
+    v2 = {'v': 2, 'logit': -0.65, 'games_min': 11.0, 'pre_share': 0.25, 'rows': [
+        {'key': 'home', 'pts': 0.5, 'logit': 0.02, 'h': {'neutral': True}, 'a': {}},
+        {'key': 'elo', 'pts': -22.13, 'logit': -0.95, 'h': {'elo': 1630.0}, 'a': {'elo': 1824.0}},
+        {'key': 'rest', 'pts': 0.97, 'logit': 0.04, 'h': {}, 'a': {}}]}
+    a, b = describe_sheet(v2), describe_sheet(mirror_contrib(v2))
+    assert abs(a['home_prob'] + b['home_prob'] - 1) < 1e-9
+    for x, y in zip(a['rows'], b['rows']):
+        assert (x['key'], x['label'], x['pts']) == (y['key'], y['label'], y['pts'])
+        assert x['toward'] != y['toward'] and x['h'] == y['a'] and x['a'] == y['h'] or x['key'] == 'home'
+    assert mirror_contrib(mirror_contrib(v2)) == v2
+    assert mirror_contrib([{'key': 'k', 'logit': 0.3, 'raw': -2.0}]) == [{'key': 'k', 'logit': -0.3, 'raw': 2.0}]
+    print('forecast mirror ok')

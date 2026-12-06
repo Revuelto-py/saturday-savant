@@ -10,6 +10,7 @@ import os
 from dotenv import load_dotenv
 from cfbd_retry import call_with_retry
 from lib.divisions import fbs_team_names, keep_stat_row, tracked_player_ids
+from lib.forecast_explain import reorient_predictions
 from lib.season_util import current_cfb_season
 
 load_dotenv(_os.path.join(ROOT, '.env'))
@@ -58,6 +59,13 @@ for game in result:
             INSERT INTO games (id, season, week, season_type, home_team, home_points, away_team, away_points, completed, start_date, notes, neutral_site)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ''', (game.id, game.season, game.week, str(game.season_type), game.home_team, game.home_points, game.away_team, game.away_points, 1 if game.completed else 0, str(game.start_date), game.notes, 1 if getattr(game, 'neutral_site', False) else 0))
+
+# CFBD sometimes re-designates home and away after a game is predicted (a
+# neutral-site title game, say). The prediction turns with it here, in the same
+# transaction, so no page or precompute reads it backwards.
+turned = reorient_predictions(cursor)
+if turned:
+    print(f"re-oriented {turned} predictions whose game swapped home and away")
 
 # CFBD returns every division in one payload. Store the FBS half (plus anyone
 # who already has a page here) — see divisions.py. Before this, half of the

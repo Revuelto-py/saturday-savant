@@ -34,7 +34,7 @@ from lib.season_util import current_cfb_season
 from lib.forecast_features import (build_dataset, _feature_vector, _fcs_feature_vector,
                                _parse_dt, team_values, FEATURE_NAMES, ELO_START, ELO_CARRY,
                                ELO_NEW_TEAM)
-from lib.forecast_explain import explain, explain_sheet
+from lib.forecast_explain import explain, explain_sheet, reorient_predictions
 
 _HERE = ROOT
 MODEL_PATH = os.path.join(_HERE, 'forecast', 'forecast_model.json')
@@ -109,6 +109,10 @@ def main_():
         cur.execute('ALTER TABLE game_predictions '
                     'ADD COLUMN IF NOT EXISTS contrib JSONB')
 
+        # A game whose home and away were swapped after it was predicted is
+        # graded the wrong way round unless its prediction turns with it.
+        print(f"re-oriented {reorient_predictions(cur)} predictions to their game's sides", flush=True)
+
         # ── pass 1: score completed predictions (then freeze them) ──────────
         cur.execute('''
             UPDATE game_predictions p SET
@@ -171,7 +175,8 @@ def main_():
                      home_prob, predicted_margin, model_version, predicted_at, contrib)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now(), %s)
                 ON CONFLICT (game_id) DO UPDATE SET
-                    week = EXCLUDED.week, home_prob = EXCLUDED.home_prob,
+                    week = EXCLUDED.week, home_team = EXCLUDED.home_team,
+                    away_team = EXCLUDED.away_team, home_prob = EXCLUDED.home_prob,
                     predicted_margin = EXCLUDED.predicted_margin,
                     model_version = EXCLUDED.model_version, predicted_at = now(),
                     contrib = EXCLUDED.contrib
