@@ -24,6 +24,10 @@ half the strength of schedule, then a head-to-head pass among near-equal teams.
 ponytail: formula ranking; anchor to cfp_rankings once the committee publishes
 if the stand-in drifts from it.
 
+Once the committee has set the bracket (cfp_seeds), nothing before it is left
+to play: its twelve teams in its seeds are the field in every season, the
+conference title games are the real ones, and only the Playoff is simulated.
+
 Run weekly by pipeline/simulate_season.py; /simulator reads the stored result.
 """
 import math
@@ -85,7 +89,20 @@ def load(cursor, season, standings_fn):
         if h in idx and a in idx and hp != ap:
             w, l = (idx[h], idx[a]) if hp > ap else (idx[a], idx[h])
             h2h[(w, l)] = h2h.get((w, l), 0) + 1
-    return dict(teams=teams, games=games, h2h=h2h)
+    # The real bracket and title games, once selection day has come.
+    field = []
+    try:
+        cursor.execute('SELECT team FROM cfp_seeds WHERE season = %s ORDER BY seed', (season,))
+        field = [t for t, in cursor.fetchall()]
+    except Exception:
+        cursor.connection.rollback()
+    cursor.execute('''SELECT home_team, away_team FROM games WHERE season = %s AND completed = 1
+                        AND season_type = 'SeasonType.REGULAR' AND notes ILIKE '%%championship%%' ''', (season,))
+    in_ccg = {t for pair in cursor.fetchall() for t in pair}
+    champs = {r['name'] for rows in stand.values() for r in rows if r.get('is_champion')}
+    for t in teams:
+        t.update(in_ccg=t['team'] in in_ccg, champ=t['team'] in champs)
+    return dict(teams=teams, games=games, h2h=h2h, field=field if len(field) == FIELD else [])
 
 
 def simulate(data, n=10000, seed=20261010):
@@ -121,8 +138,30 @@ def simulate(data, n=10000, seed=20261010):
 
     count = {k: [0] * nT for k in STAGES}
     seed_sum, win_sum = [0] * nT, [0] * nT
+
+    def bracket(f):
+        q = [play(f[0], host(f[7], f[8])), play(f[3], host(f[4], f[11])),
+             play(f[1], host(f[6], f[9])), play(f[2], host(f[5], f[10]))]
+        f1, f2 = play(q[0], q[1]), play(q[2], q[3])
+        title = play(f1, f2)
+        for s, t in enumerate(f, start=1):
+            count['cfp'][t] += 1; seed_sum[t] += s
+            if s <= 4: count['bye'][t] += 1
+        for t in q: count['semi'][t] += 1
+        count['final'][f1] += 1; count['final'][f2] += 1
+        count['title'][title] += 1
+
+    idx = {t['team']: i for i, t in enumerate(T)}
+    real = [idx[t] for t in data.get('field') or () if t in idx]
+    if len(real) == FIELD:
+        # The committee's bracket: the season before it is history.
+        for i, t in enumerate(T):
+            count['ccg'][i], count['champ'][i] = n * t['in_ccg'], n * t['champ']
+            win_sum[i] = n * t['w']
+        for _ in range(n):
+            bracket(real)
     res = [0] * len(G)
-    for _ in range(n):
+    for _ in range(0 if len(real) == FIELD else n):
         w = [t['w'] for t in T]; l = [t['l'] for t in T]
         cw = [t['cw'] for t in T]; cl = [t['cl'] for t in T]
         for gi, (h, a, p, same) in enumerate(G):
@@ -171,17 +210,7 @@ def simulate(data, n=10000, seed=20261010):
         field.sort(key=lambda t: (t in auto_set and pos[t] > FIELD, pos[t]))
         assert len(field) == FIELD and sum(T[t]['conf'] in POWER and champ_of.get(T[t]['conf']) == t for t in field) == len(POWER)
 
-        f = field
-        q = [play(f[0], host(f[7], f[8])), play(f[3], host(f[4], f[11])),
-             play(f[1], host(f[6], f[9])), play(f[2], host(f[5], f[10]))]
-        f1, f2 = play(q[0], q[1]), play(q[2], q[3])
-        title = play(f1, f2)
-        for s, t in enumerate(f, start=1):
-            count['cfp'][t] += 1; seed_sum[t] += s
-            if s <= 4: count['bye'][t] += 1
-        for t in q: count['semi'][t] += 1
-        count['final'][f1] += 1; count['final'][f2] += 1
-        count['title'][title] += 1
+        bracket(field)
         for i in range(nT): win_sum[i] += w[i]
 
     out = []
@@ -192,7 +221,7 @@ def simulate(data, n=10000, seed=20261010):
         row.update({k: round(count[k][i] / n, 4) for k in STAGES})
         out.append(row)
     out.sort(key=lambda r: (-r['cfp'], -r['title'], r['team']))
-    return dict(n=n, teams=out)
+    return dict(n=n, teams=out, set=len(real) == FIELD)
 
 
 if __name__ == '__main__':
@@ -206,4 +235,12 @@ if __name__ == '__main__':
     assert abs(sum(x['cfp'] for x in r['teams']) - FIELD) < 1e-6
     assert abs(sum(x['cfp'] for x in r['teams'] if x['conf'] in GROUP_OF_SIX) - 1) < 0.2
     assert by['TSEC0']['cfp'] > by['TSEC5']['cfp']
+    # A set bracket: exactly that field, in its seeds, every season.
+    for t in teams:
+        t.update(in_ccg=False, champ=False)
+    pick = [t['team'] for t in teams[::5]][:FIELD]
+    r = simulate(dict(teams=teams, games=[], h2h={}, field=pick), n=400)
+    by = {x['team']: x for x in r['teams']}
+    assert r['set'] and all(by[t]['cfp'] == 1 and by[t]['mean_seed'] == s for s, t in enumerate(pick, start=1))
+    assert sum(x['cfp'] for x in r['teams']) == FIELD and abs(sum(x['title'] for x in r['teams']) - 1) < 1e-6
     print('ok')

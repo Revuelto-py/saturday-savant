@@ -28,7 +28,7 @@ try:
     data = season_sim.load(conn.cursor(), season, main._compute_conference_standings)
 finally:
     main.release_db(conn)
-if not data['games']:
+if not data['games'] and not data['field']:
     print(f'{season}: no remaining forecast games — nothing to simulate (kept the stored result)')
     sys.exit(0)
 t0 = time.time()

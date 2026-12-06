@@ -90,6 +90,17 @@ cursor.execute('''
         PRIMARY KEY (season, week, team)
     )
 ''')
+# The committee's seeds (backfill/backfill_cfp.py for 2016-25, write_cfp_seeds
+# below from 2026), with the quarterfinal bowl each bye seed was sent to.
+cursor.execute('''
+    CREATE TABLE IF NOT EXISTS cfp_seeds (
+        season INTEGER NOT NULL,
+        seed   INTEGER NOT NULL,
+        team   TEXT NOT NULL,
+        PRIMARY KEY (season, seed)
+    )
+''')
+cursor.execute('ALTER TABLE cfp_seeds ADD COLUMN IF NOT EXISTS bowl TEXT')
 conn.commit()
 
 
@@ -115,6 +126,31 @@ def write_committee(cursor, season, rankings):
     conn.commit()
     print(f"{season}: committee rankings UPDATED — {len(wanted)} rows "
           f"(latest week {max(r[1] for r in wanted)})", flush=True)
+    return True
+
+
+def write_cfp_seeds(cursor, season, id_map):
+    """Store the committee's real bracket in cfp_seeds once ESPN lists it; True
+    if written. Until then the season has no rows and /bracket, the rankings
+    strip and the seed tags project the field from the latest ranking. From
+    2026 on only (earlier seasons come from backfill/backfill_cfp.py), and only
+    a complete bracket: a partial or unmappable one writes nothing."""
+    if season < 2026:
+        return False
+    cursor.execute('SELECT team, seed, bowl FROM cfp_seeds WHERE season = %s', (season,))
+    have = set(cursor.fetchall())
+    if len(have) == 12:
+        return False                  # set on selection day; it does not move
+    espn = espn_rankings.cfp_bracket(season)
+    wanted = {(id_map.get(tid), seed, bowl) for tid, (seed, bowl) in espn.items()}
+    if not espn or any(t is None for t, _, _ in wanted):
+        return False
+    cursor.execute('DELETE FROM cfp_seeds WHERE season = %s', (season,))
+    cursor.executemany('INSERT INTO cfp_seeds (season, seed, team, bowl) VALUES (%s, %s, %s, %s)',
+                       [(season, s, t, b) for t, s, b in wanted])
+    conn.commit()
+    print(f"{season}: CFP bracket set — "
+          + ', '.join(f'{s}.{t}' for t, s, _ in sorted(wanted, key=lambda w: w[1])), flush=True)
     return True
 
 
@@ -255,6 +291,8 @@ with cfbd.ApiClient(configuration) as api_client:
                                    year=season, attempts=3)
         polls = ap_polls(rankings)
         if write_committee(cursor, season, rankings) and season not in changed_seasons:
+            changed_seasons.append(season)
+        if write_cfp_seeds(cursor, season, id_map) and season not in changed_seasons:
             changed_seasons.append(season)
 
         # CFBD can lag the poll's release by days. Fill only the weeks it has

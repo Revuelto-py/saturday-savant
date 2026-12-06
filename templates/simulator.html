@@ -25,8 +25,11 @@
 <div class="page-wrapper sim-page">
 
 <header class="sim-head">
-    <h1 class="sim-h1">Who makes the Playoff</h1>
-    {% if sim %}
+    <h1 class="sim-h1">{{ 'Who wins the Playoff' if sim and sim.set else 'Who makes the Playoff' }}</h1>
+    {% if sim and sim.set %}
+    <p class="sim-lede">The committee set the {{ season }} field on selection day. Its <a href="/bracket?season={{ season }}">bracket</a> played out {{ '{:,}'.format(sim.n) }} times, every game decided by the Savant Rating gap, first-round games at the higher seed.</p>
+    {% if ran %}<p class="sim-when">Updated {{ ran }}, after the committee set the bracket.</p>{% endif %}
+    {% elif sim %}
     <p class="sim-lede">The rest of the {{ season }} season played out {{ '{:,}'.format(sim.n) }} times, every remaining game decided by its <a href="/savant-forecast">Savant Forecast</a>. <b>{{ locks }} teams</b> make the field in at least 95% of those seasons. <b>{{ bubble }} more</b> are fighting over what is left.</p>
     {% if ran %}<p class="sim-when">Updated {{ ran }}, after the week's forecasts.</p>{% endif %}
     {% endif %}
@@ -37,7 +40,7 @@
 {% else %}
 
 <section aria-labelledby="sim-field-h">
-    <div class="sim-rowlab"><h2 class="sim-h3" id="sim-field-h">The most likely field</h2><span>Seeded by average seed across the simulations</span></div>
+    <div class="sim-rowlab"><h2 class="sim-h3" id="sim-field-h">{{ 'The field' if sim.set else 'The most likely field' }}</h2><span>{{ 'Seeded by the committee' if sim.set else 'Seeded by average seed across the simulations' }}</span></div>
     <div class="sim-byes">
         {% for t in field[:4] %}{{ seed_tile(t, loop.index, true) }}{% endfor %}
     </div>

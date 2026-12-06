@@ -80,7 +80,9 @@
 <div class="page-wrapper rkp-page bkx-page">
 
 <header class="rkp-head">
-    <h1 class="rkp-h1"><img class="rkp-mark" src="{{ mark }}" alt="" width="46" height="58"><span class="rkp-h1-t"><span class="sr-only">{{ season }} </span>Playoff Bracket</span>{% if not unsupported_season %}<span class="rkp-final">{{ 'Projected' if projection else ('Final' if champion else 'Under way') }}</span>{% endif %}</h1>
+    <h1 class="rkp-h1"><img class="rkp-mark" src="{{ mark }}" alt="" width="46" height="58"><span class="rkp-h1-t"><span class="sr-only">{{ season }} </span>Playoff Bracket</span>{% if not unsupported_season %}<span class="rkp-final">{{ 'Projected' if projection else 'Final' if champion
+                else 'Under way' if (bracket.round1 + bracket.semifinals)|selectattr('completed')|list or bracket.round1|selectattr('live')|list
+                else 'Set' }}</span>{% endif %}</h1>
     {% if bracket_seasons and bracket_seasons|length > 1 %}
     {# Every playoff season, newest first; the gap marks where the four-team era ends. #}
     <nav class="rkp-weeks bkx-yrs" aria-label="Season">

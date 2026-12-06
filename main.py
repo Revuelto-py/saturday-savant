@@ -4257,11 +4257,15 @@ def _home_briefing(cursor, season, games, forecasts, top, pregame):
 
     sim = _pool_store_get(f'simulator:{season}')
     odds = []
+    # Playoff odds until the committee sets the field; then everyone shown is
+    # in, so the card turns to the odds of winning it.
+    odds_key = 'title' if sim and sim.get('set') else 'cfp'
     if sim:
+        top = sorted(sim['teams'], key=lambda t: -t[odds_key])[:8]
         cursor.execute('SELECT name, COALESCE(logo_dark, logo) FROM teams WHERE name = ANY(%s)',
-                       ([t['team'] for t in sim['teams'][:8]],))
+                       ([t['team'] for t in top],))
         lg = dict(cursor.fetchall())
-        odds = [dict(team=t['team'], cfp=t['cfp'], logo=lg.get(t['team'])) for t in sim['teams'][:8]]
+        odds = [dict(team=t['team'], cfp=t[odds_key], logo=lg.get(t['team'])) for t in top]
 
     movers = _savant_movers(season, n=4)
     if movers:
@@ -4269,7 +4273,7 @@ def _home_briefing(cursor, season, games, forecasts, top, pregame):
             for m in movers[k]:
                 m['move'] = f"{landscape.ordinal(m['prev_rank'])} to {landscape.ordinal(m['rank'])}"
     return dict(top8=top8, n_rated=len(sv_rows), gotw=gotw, upsets=upsets[:5], slate_done=done,
-                polls_over=over, polls_under=under if over else [], odds=odds,
+                polls_over=over, polls_under=under if over else [], odds=odds, odds_title=odds_key == 'title',
                 movers=movers, record=forecast_record(season))
 
 
@@ -8053,9 +8057,10 @@ def rankings():
                     conn.rollback()
                     other_rows = []
 
-        # The playoff the latest ranking would make, the strip that leads to
-        # the bracket. Only while the field is a projection: a season the
-        # committee has seeded has a real bracket (the same rule as /bracket).
+        # The playoff, the strip that leads to the bracket, while this season's
+        # is still to be played: the projection the latest ranking would make,
+        # then the committee's own bracket once it is set (the same rule as
+        # /bracket: a season in cfp_seeds is seeded).
         # Each team's place in the field, for the seed beside its record: the
         # stored seeds once a season is seeded, the projection while it is not.
         try:
@@ -8063,17 +8068,19 @@ def rankings():
             field_seeds = dict(cursor.fetchall())
         except Exception:
             conn.rollback()
-        if season == CURRENT_SEASON and not is_post and not field_seeds:
-            try:
-                # A strip, not the page: a projection that fails just leaves it out.
-                seeds, entries, board = _project_cfp_field(cursor, season)
-            except Exception:
-                conn.rollback()
-                seeds, entries, board = {}, [], []
-            # The projection follows the latest ranking, so an older week's rows don't wear it.
-            if is_latest:
-                field_seeds = seeds
-                first_out = {b['team'] for b in board if b['first_out']}
+        if season == CURRENT_SEASON and not is_post:
+            seeds, entries = field_seeds, []
+            if not seeds:
+                try:
+                    # A strip, not the page: a projection that fails just leaves it out.
+                    seeds, entries, board = _project_cfp_field(cursor, season)
+                except Exception:
+                    conn.rollback()
+                    seeds, entries, board = {}, [], []
+                # The projection follows the latest ranking, so an older week's rows don't wear it.
+                if is_latest:
+                    field_seeds = seeds
+                    first_out = {b['team'] for b in board if b['first_out']}
             if len(seeds) == CFP_FIELD_SIZE:
                 by_seed = {s: tm for tm, s in seeds.items()}
                 cursor.execute('SELECT name, COALESCE(logo_dark, logo) FROM teams WHERE name = ANY(%s)',
@@ -8082,7 +8089,9 @@ def rankings():
                 tok = lambda s: {'seed': s, 'team': by_seed[s], 'logo': lg.get(by_seed[s])}
                 strip = {'byes': [tok(s) for s in (1, 2, 3, 4)],
                          'games': [(tok(h), tok(a)) for h, a in ((5, 12), (6, 11), (7, 10), (8, 9))],
-                         'basis': (f"Seeded from the committee's {poll_label(cfp_polls[-1][0], 'regular')} ranking"
+                         'set': not entries,
+                         'basis': ("Set by the committee with its final ranking" if not entries
+                                   else f"Seeded from the committee's {poll_label(cfp_polls[-1][0], 'regular')} ranking"
                                    if entries[0]['poll'] == 'CFP'
                                    else 'Seeded from the AP poll until the committee ranks')}
     finally:
@@ -13559,7 +13568,8 @@ def _bracket_field(cursor, season, seeds, four_team, projection, cfp_board):
     cursor.execute('SELECT name, COALESCE(logo_dark, logo) FROM teams WHERE name = ANY(%s)', (names,))
     logos = dict(cursor.fetchall())
     standings = _compute_conference_standings(cursor, season)
-    conf = {r['name']: SIM_CONF_SHORT.get(r['conf'], r['conf']) for c, rs in standings.items() for r in rs}
+    conf_full = {r['name']: r['conf'] for rs in standings.values() for r in rs}
+    conf = {t: SIM_CONF_SHORT.get(c, c) for t, c in conf_full.items()}
     champ = {r['name'] for rs in standings.values() for r in rs if r.get('is_champion')}
     basis = {e['team']: e['basis'] for e in projection}
 
@@ -13580,19 +13590,29 @@ def _bracket_field(cursor, season, seeds, four_team, projection, cfp_board):
         groups = [{'t': 'The top four', 'sub': 'Seeded by rank', 'note': '', 'rows': [row(t) for t in field]}, outs]
         lede = 'The committee’s top four make the playoff and are seeded in order.'
     else:
+        protocol26 = season >= 2026
         if projection:
             autos = [t for t in field if basis.get(t, 'At-large') != 'At-large']
+        elif protocol26:
+            # The 2026 protocol, read off the committee's actual field: the
+            # power-conference champions, the best-seeded Group of Six team,
+            # and Notre Dame (only ever in when ranked in the top 12).
+            g6 = next((t for t in field if conf_full.get(t) in CFP_GROUP_OF_SIX), None)
+            autos = [t for t in field if t == g6 or t == 'Notre Dame'
+                     or (t in champ and conf_full.get(t) in CFP_POWER_CONFS)]
         else:
             autos = sorted((t for t in field if t in champ), key=lambda t: rk.get(t, 99))[:5]
         at = [t for t in field if t not in autos]
         last_in = set(sorted(at, key=lambda t: rk.get(t, 99))[-4:]) if rk else set()
         notes = []
         byes = [t for t in field if seeds[t] <= 4]
-        if projection:
-            pushed = [b for b in cfp_board if b['auto']]
+        if projection or protocol26:
+            pushed = ([b['team'] for b in cfp_board if b['auto']] if projection
+                      else [t for t in autos if rk.get(t, 99) > 12])
             if pushed and out:
-                a, d = pushed[0]['team'], out[0]
-                notes.append(f"{d} is ranked {nth(rk[d])} but misses out: {a}, ranked {nth(rk[a])}, "
+                a, d = pushed[0], out[0]
+                notes.append(f"{d} is ranked {nth(rk[d])} but misses out: {a}, "
+                             f"{f'ranked {nth(rk[a])}' if a in rk else 'unranked'}, "
                              f"takes the last spot with an automatic bid.")
         elif season < 2025 and rk:
             low = [t for t in byes if rk.get(t, 0) > 4]
@@ -13602,23 +13622,23 @@ def _bracket_field(cursor, season, seeds, four_team, projection, cfp_board):
                              + ' and '.join(f'{t} ({nth(rk[t])})' for t in low) + ' got them ahead of '
                              + ' and '.join(f'{t} ({nth(rk[t])})' for t in above) + '.')
         else:
-            plain = [t for t in byes if t not in autos]
+            plain = [t for t in byes if t not in champ]
             if plain:
                 notes.append('From 2025 the byes go to the four highest-ranked teams, champions or not: '
                              + ' and '.join(plain) + (' got one' if len(plain) == 1 else ' got them') + ' without a title.')
-        low_champs = [t for t in autos if rk.get(t, 0) > 12 and not projection]
+        low_champs = [t for t in autos if rk.get(t, 0) > 12 and not projection and not protocol26]
         if low_champs:
             notes.append(' and '.join(f'{t} ({nth(rk[t])})' for t in low_champs)
                          + (' is in as one' if len(low_champs) == 1 else ' are in as two' if len(low_champs) == 2 else ' are in as some')
                          + ' of the five highest-ranked conference champions.')
-        groups = [{'t': 'Automatic bids', 'sub': f'{len(autos)} teams' if projection else 'Five highest-ranked conference champions',
+        groups = [{'t': 'Automatic bids', 'sub': f'{len(autos)} teams' if projection or protocol26 else 'Five highest-ranked conference champions',
                    'note': ' '.join(n for n in notes if 'misses out' not in n), 'rows': [row(t) for t in autos]},
                   {'t': 'At-large', 'sub': f'{len(at)} teams', 'note': '',
                    'rows': [row(t, 'Last four in' if t in last_in else '') for t in at]}]
         outs['note'] = ' '.join(n for n in notes if 'misses out' in n)
         groups.append(outs)
         lede = ('Conference champions and Notre Dame earn automatic bids, the next highest-ranked teams fill the field, and seeding follows the ranking.'
-                if projection else 'The five highest-ranked conference champions earn automatic bids and the next seven highest-ranked teams are at-large.')
+                if projection or protocol26 else 'The five highest-ranked conference champions earn automatic bids and the next seven highest-ranked teams are at-large.')
     groups = [g for g in groups if g['rows']]
     if rk:
         lede += (' Each team’s committee rank links to its row in the CFP rankings.' if projection
@@ -13632,6 +13652,11 @@ def _bracket_field(cursor, season, seeds, four_team, projection, cfp_board):
         src_h = f"Picked by the committee’s final {season} ranking"
         src_s = ('The four-team playoff, 2014 to 2023: the top four ranked teams met in the semifinals, '
                  '1 v 4 and 2 v 3, and the winners played for the title.')
+    elif season >= 2026:
+        src_h = f"Seeded by the committee’s final {season} ranking"
+        src_s = ('Twelve teams: the four power-conference champions, the highest-ranked Group of Six team and '
+                 'Notre Dame if it ranks in the top 12 get automatic bids, and the next highest-ranked teams '
+                 'fill the field. Seeding follows the ranking, so the four highest-ranked teams took the byes.')
     else:
         src_h = f"Seeded by the committee’s final {season} ranking"
         src_s = ('Twelve teams: the five highest-ranked conference champions and the next seven highest-ranked teams. '
@@ -13692,13 +13717,20 @@ def bracket_page():
         # Seeds come from the stored selection-day committee ranking — the
         # final AP poll can't seed a bracket (it re-ranks after the playoff,
         # which is exactly how the 2024 bracket ended up scrambled).
-        seeds = {}
+        seeds, bowls = {}, {}
         if projection:
             seeds = proj_seeds
         else:
             try:
                 cursor.execute('SELECT team, seed FROM cfp_seeds WHERE season = %s', (season,))
                 seeds = {r[0]: r[1] for r in cursor.fetchall()}
+            except Exception:
+                conn.rollback()
+            # The quarterfinal bowl each bye seed was sent to on selection day,
+            # for the weeks before the playoff games themselves are stored.
+            try:
+                cursor.execute('SELECT team, bowl FROM cfp_seeds WHERE season = %s AND bowl IS NOT NULL', (season,))
+                bowls = dict(cursor.fetchall())
             except Exception:
                 conn.rollback()
 
@@ -13785,7 +13817,7 @@ def bracket_page():
         }
 
     def matchup(slot, top_name, top_seed, bottom_name, bottom_seed, game,
-                top_bye=False, feed=None):
+                top_bye=False, feed=None, bowl=None):
         winner = _cfp_game_winner(game)
         score = None
         if winner and game:
@@ -13800,7 +13832,7 @@ def bracket_page():
             'game_id': game['id'] if game else None,
             'completed': bool(game and game['completed']),
             'live': _cfp_game_is_live(game),
-            'venue': _cfp_bowl_label(game['notes']) if game else None,
+            'venue': _cfp_bowl_label(game['notes'] if game else bowl),
             # What an undecided bottom slot is waiting for, where the bracket
             # knows it: a quarterfinal's opponent comes from one named
             # first-round pairing, so the card can say "Winner of 8/9" instead
@@ -13850,7 +13882,7 @@ def bracket_page():
         feed_hi, feed_lo = _CFP_FEED_BY_BYE[bye_seed]
         quarterfinals.append(matchup(slot, bye_team, bye_seed, adv,
                                      seeds.get(adv), game, top_bye=True,
-                                     feed=f'Winner of {feed_hi}/{feed_lo}'))
+                                     feed=f'Winner of {feed_hi}/{feed_lo}', bowl=bowls.get(bye_team)))
     qf_by_slot = {m['slot']: m for m in quarterfinals}
 
     # Semifinals — winners of the paired quarterfinals

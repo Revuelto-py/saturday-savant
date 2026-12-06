@@ -48,14 +48,15 @@
     </div>
 </header>
 
-{# The playoff the latest ranking would make: the way into the bracket, the
-   same in both views since the committee's ranking seeds it either way. #}
+{# The playoff the latest ranking would make, then the committee's own once
+   it is set: the way into the bracket, the same in both views since the
+   committee's ranking seeds it either way. #}
 {% if strip %}
 <section class="rkp-card rkp-po" aria-labelledby="rkp-po-h">
     <div class="rkp-po-t">
         <img class="rkp-po-m" src="{{ url_for('static', filename='cfp-mark.webp') }}" alt="" width="32" height="40">
         <div>
-            <h2 class="rkp-po-h" id="rkp-po-h">The playoff if it started today</h2>
+            <h2 class="rkp-po-h" id="rkp-po-h">{{ 'The playoff bracket' if strip.set else 'The playoff if it started today' }}</h2>
             <p class="rkp-po-s">{{ strip.basis }}</p>
             <a class="rkp-po-go" href="/bracket?season={{ season }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3h4v10h-4M5.5 8h4M14.5 5.5h-5v5h5"/></svg>Open the bracket</a>
         </div>

@@ -148,7 +148,7 @@
         {% if not gotw %}{{ top8_card }}{% endif %}
         {% if odds %}
         <section class="hp-card hp-pad" aria-labelledby="hpOddsH">
-            <div class="hp-card-h"><h3 id="hpOddsH">Playoff odds</h3><a href="/simulator">Season simulator</a></div>
+            <div class="hp-card-h"><h3 id="hpOddsH">{{ 'Title odds' if odds_title else 'Playoff odds' }}</h3><a href="/simulator">Season simulator</a></div>
             {% for t in odds %}
             <a class="hp-odds" href="{{ team_url(t.team, home_season) }}">{{ logo(t.logo, 26) }}<span class="hp-nm">{{ t.team }}</span><i><em style="width: {{ '%.0f'|format(t.cfp * 100) }}%"></em></i><b>{% if t.cfp >= 0.995 %}&gt;99%{% elif t.cfp < 0.005 %}&lt;1%{% else %}{{ pct(t.cfp) }}{% endif %}</b></a>
             {% endfor %}

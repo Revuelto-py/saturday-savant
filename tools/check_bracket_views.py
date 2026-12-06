@@ -50,6 +50,9 @@ for s in seasons:
     nc = desk.split('National Championship</div>')[1].split('class="bkx-col"')[0]
     finalists = re.findall(r'class="bkx-tn"[^>]*>([^<]+)<', nc)
     champ = re.findall(r'class="bkx-champ-t"[^>]*>([^<]+)<', desk)
+    # (A season seeded on selection day and not yet played has neither.)
+    if champ[0] == 'To be decided' and not finalists:
+        continue
     if len(set(finalists)) != 2 or champ[0] not in finalists:
         problems.append(f'{s}: title game {finalists}, champion {champ}')
 

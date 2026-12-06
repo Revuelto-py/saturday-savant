@@ -309,25 +309,35 @@ def main():
             # before it began (UCLA at Minnesota, 2026-11-07, stored 00:00 ET,
             # kicked off at noon). The /games response above already carries
             # the current time and TBD flag; finished games are left as stored.
-            times = [(g.id, str(g.start_date), 1 if g.start_time_tbd else 0)
-                     for g in games if g.start_date]
+            #
+            # The sides too. A title game is stored before CFBD settles which
+            # team is home, and every pass below writes points by position: the
+            # 2026 Big Ten title game stayed stored as UCLA at home after CFBD
+            # made Indiana the home team, so UCLA got Indiana's 31 and was
+            # crowned champion on /standings and /bracket.
+            times = [(g.id, str(g.start_date), 1 if g.start_time_tbd else 0, g.home_team, g.away_team)
+                     for g in games if g.start_date and g.home_team and g.away_team]
             if times:
                 retimed = len(execute_values(cur, """
                     UPDATE games AS g
-                       SET start_date = v.sd, start_time_tbd = v.tbd
-                      FROM (VALUES %s) AS v(id, sd, tbd)
+                       SET start_date = v.sd, start_time_tbd = v.tbd,
+                           home_team = v.ht, away_team = v.at
+                      FROM (VALUES %s) AS v(id, sd, tbd, ht, at)
                      WHERE g.id = v.id AND g.completed = 0
                        AND (g.start_date IS DISTINCT FROM v.sd
-                         OR COALESCE(g.start_time_tbd, 0) IS DISTINCT FROM v.tbd)
+                         OR COALESCE(g.start_time_tbd, 0) IS DISTINCT FROM v.tbd
+                         OR g.home_team IS DISTINCT FROM v.ht
+                         OR g.away_team IS DISTINCT FROM v.at)
                   RETURNING 1
-                """, times, template='(%s::bigint, %s, %s::int)', page_size=1000, fetch=True))
+                """, times, template='(%s::bigint, %s, %s::int, %s, %s)', page_size=1000, fetch=True))
 
             # Finals pass, as ONE statement. CFBD answers with every division —
             # 3,679 rows against the 888 this table carries for 2026 — so the
             # old row-at-a-time loop spent roughly three quarters of its round
             # trips on ids that matched nothing.
             rows = [
-                (g.id, g.home_points, g.away_points, 1 if g.completed else 0)
+                (g.id, g.home_points, g.away_points, 1 if g.completed else 0,
+                 g.home_team, g.away_team)
                 for g in games
                 # /games reports points=None for anything not yet final,
                 # including a game under way. Writing that back would null out
@@ -343,15 +353,20 @@ def main():
                     UPDATE games AS g
                        SET home_points = v.hp,
                            away_points = v.ap,
-                           completed   = v.done
-                      FROM (VALUES %s) AS v(id, hp, ap, done)
+                           completed   = v.done,
+                           -- points are by side, so the sides travel with them
+                           home_team   = COALESCE(v.ht, g.home_team),
+                           away_team   = COALESCE(v.at, g.away_team)
+                      FROM (VALUES %s) AS v(id, hp, ap, done, ht, at)
                      WHERE g.id = v.id
                        AND (g.home_points IS DISTINCT FROM v.hp
                          OR g.away_points IS DISTINCT FROM v.ap
-                         OR g.completed   IS DISTINCT FROM v.done)
+                         OR g.completed   IS DISTINCT FROM v.done
+                         OR g.home_team   IS DISTINCT FROM COALESCE(v.ht, g.home_team)
+                         OR g.away_team   IS DISTINCT FROM COALESCE(v.at, g.away_team))
                   RETURNING 1
                 """, rows,
-                    template='(%s::bigint, %s::int, %s::int, %s::int)',
+                    template='(%s::bigint, %s::int, %s::int, %s::int, %s, %s)',
                     page_size=1000, fetch=True)
                 changed = len(updated)
 

@@ -139,3 +139,41 @@ def ap_polls(season, max_week=20, timeout=15):
     if final:
         out.append(final)
     return out
+
+
+SCOREBOARD = ('https://site.api.espn.com/apis/site/v2/sports/football/'
+              'college-football/scoreboard')
+
+
+def cfp_bracket(season, timeout=15):
+    """The committee's bracket as ESPN lists it once it is announced:
+    {espn team id: (seed, quarterfinal bowl or None)} for all twelve teams, or
+    {} until ESPN has placed every one of them (or on any failure).
+
+    CFBD carries the committee's ranking but not its seeds, and it adds the
+    playoff games days after selection day. ESPN fills its playoff events within
+    hours, and a team's `curatedRank` in them is its SEED, not its ranking
+    (2025: James Madison, unranked, is 12; Miami, ranked 10, is 10). The bowl is
+    the event's note for the four quarterfinals, where the bye seeds wait."""
+    try:
+        d = _get(f'{SCOREBOARD}?seasontype={_TYPE_POST}&week=1&groups=80'
+                 f'&limit=300&dates={season}', timeout)
+    except Exception:
+        return {}
+    out = {}
+    for e in d.get('events') or []:
+        c = (e.get('competitions') or [{}])[0]
+        note = ' '.join(n.get('headline') or '' for n in c.get('notes') or [])
+        first, quarter = 'Playoff First Round' in note, 'Playoff Quarterfinal' in note
+        for t in c.get('competitors') or []:
+            seed = (t.get('curatedRank') or {}).get('current')
+            tid = (t.get('team') or {}).get('id')
+            if (first or quarter) and tid and seed and 1 <= seed <= 12:
+                # a bye seed carries its bowl; a first-round team keeps what it has
+                bowl = note if quarter and seed <= 4 else out.get(tid, (0, None))[1]
+                out[tid] = (seed, bowl)
+    # Only a whole, well-formed bracket: seeds 1-12 once each, a bowl for each bye.
+    seeds = sorted(s for s, _ in out.values())
+    if seeds != list(range(1, 13)) or any(not b for s, b in out.values() if s <= 4):
+        return {}
+    return out
