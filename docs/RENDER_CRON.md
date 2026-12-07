@@ -34,9 +34,10 @@ command **`python3 pipeline/cron_tick.py`**, schedule `*/10 * * * *`:
   still two hours at the 10-minute cadence.
 - The scores job needs **every env var the chain needs**. On 2026-12-06 both
   jobs had the same three (`DATABASE_URL`, `CFBD_API_KEY`, `ADMIN_KEY`) and
-  both ran on 512 MB, so nothing moved. Neither had the R2 set (step 7 below),
-  so the chain's non-fatal headshot step cannot run on Render until those are
-  added to the scores job.
+  both ran on 512 MB, so nothing moved. The chain's non-fatal headshot step
+  has never run on Render: `boto3` is not in `requirements.txt`
+  (`ModuleNotFoundError` in the 2026-12-06 log), and the R2 set (step 7 below)
+  is not on the job either. It needs both.
 - If the Sunday chain fails (CFBD 5xx at step 1 happens), nothing retries it
   automatically: re-run it with `bash run_weekly.sh` locally or via the scores
   job's Render Shell.
