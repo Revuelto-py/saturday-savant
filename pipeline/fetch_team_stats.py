@@ -100,6 +100,42 @@ for r in cursor.fetchall():
 conn.close()
 
 
+# ── Basic season totals: yards, touchdowns, downs, for and against ─────────
+# CFBD /stats/season, one row per team per stat, the opponent's figure under the
+# same name + 'Opponent'. Stored as it arrives; the team leaderboards pivot it.
+# Postseason games are included, as they are in every other season total here.
+# `--basic-all` backfills every season from 2016.
+from psycopg2.extras import execute_values
+BASIC_SEASONS = range(2016, SEASON + 1) if '--basic-all' in _sys.argv else [SEASON]
+conn = psycopg2.connect(os.getenv('DATABASE_URL'))
+cursor = conn.cursor()
+cursor.execute('''CREATE TABLE IF NOT EXISTS team_season_stats (
+    team TEXT NOT NULL, season INTEGER NOT NULL, stat TEXT NOT NULL, value REAL,
+    PRIMARY KEY (season, team, stat))''')
+conn.commit()
+with cfbd.ApiClient(configuration) as api_client:
+    stats_api = cfbd.StatsApi(api_client)
+    for yr in BASIC_SEASONS:
+        rows = []
+        for r in call_with_retry('season team stats', stats_api.get_team_stats, year=yr):
+            try:
+                rows.append((r.team, yr, r.stat_name, float(r.stat_value.actual_instance)))
+            except (TypeError, ValueError):
+                pass
+        teams = len({r[0] for r in rows})
+        # Same short-fetch guard as team_stats above, per season.
+        cursor.execute('SELECT count(DISTINCT team) FROM team_season_stats WHERE season = %s', (yr,))
+        stored = cursor.fetchone()[0]
+        if stored and teams < stored * 0.80:
+            print(f'{yr}: basic stats — CFBD returned {teams} teams against {stored} stored; unchanged')
+            continue
+        cursor.execute('DELETE FROM team_season_stats WHERE season = %s', (yr,))
+        execute_values(cursor, 'INSERT INTO team_season_stats (team, season, stat, value) VALUES %s', rows)
+        conn.commit()
+        print(f'{yr}: basic stats — {teams} teams, {len(rows)} values')
+conn.close()
+
+
 # Data changed — tell the live site to drop its in-memory page cache so the
 # update is visible immediately instead of after the cache TTL.
 try:

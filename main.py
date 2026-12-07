@@ -2836,8 +2836,11 @@ LEADERBOARD_LEADERS = {
     ('player', 'kicking'):   [('fgm', 'Field goals made'), ('fgpct', 'Field goal %'), ('lng', 'Longest field goal'), ('pts', 'Kicking points')],
     ('player', 'punting'):   [('ypp', 'Yards / punt'), ('in20', 'Inside the 20'), ('punts', 'Punts'), ('lng', 'Longest punt')],
     ('team', 'savant'):      [('net_rating', 'Net rating'), ('off_rating', 'Offense'), ('def_rating', 'Defense'), ('sos', 'Toughest schedule')],
-    ('team', 'offense'):     [('off_ppa', 'EPA / play'), ('off_success_rate', 'Success rate'), ('off_explosiveness', 'Explosiveness'), ('off_line_yards', 'Line yards')],
-    ('team', 'defense'):     [('def_ppa', 'EPA / play allowed'), ('def_success_rate', 'Success rate allowed'), ('def_explosiveness', 'Explosiveness allowed'), ('def_stuff_rate', 'Stuff rate')],
+    ('team', 'offense'):     [('pts_pg', 'Points / game'), ('yds_pg', 'Yards / game'), ('pass_pg', 'Passing yards / game'), ('rush_pg', 'Rushing yards / game')],
+    ('team', 'defense'):     [('opp_pts_pg', 'Points allowed / game'), ('opp_yds_pg', 'Yards allowed / game'), ('opp_pass_pg', 'Pass yards allowed / game'), ('opp_rush_pg', 'Rush yards allowed / game')],
+    # The efficiency and advanced views keep the efficiency leaders.
+    ('team', 'offense', 'efficiency'): [('off_ppa', 'EPA / play'), ('off_success_rate', 'Success rate'), ('off_explosiveness', 'Explosiveness'), ('off_line_yards', 'Line yards')],
+    ('team', 'defense', 'efficiency'): [('def_ppa', 'EPA / play allowed'), ('def_success_rate', 'Success rate allowed'), ('def_explosiveness', 'Explosiveness allowed'), ('def_stuff_rate', 'Stuff rate')],
     ('team', 'sp'):          [('rating', 'SP+ overall'), ('offense_rating', 'SP+ offense'), ('defense_rating', 'SP+ defense'), ('special_teams_rating', 'SP+ special teams')],
     ('team', 'discipline'):  [('tov_margin', 'Turnover margin'), ('takeaways_pg', 'Takeaways / game'), ('pen_pg', 'Fewest penalties'), ('top_pg', 'Time of possession')],
     ('team', 'betting'):     [('ats_pct', 'Cover rate'), ('cover_margin', 'Cover margin'), ('ats_w', 'Covers'), ('ou_over', 'Overs')],
@@ -3353,8 +3356,23 @@ TEAM_COLUMNS = {
         ],
         'advanced': [],
     },
+    # Offense and defense open on the box-score numbers a fan quotes (points,
+    # yards, touchdowns a game); the efficiency stats are the second view.
+    # Points come from the games table, the rest from team_season_stats.
     'offense': {
         'standard': [
+            ('pts_pg',    'PTS/G',  'Points per game', True, 'float1'),
+            ('yds_pg',    'YDS/G',  'Total yards per game', True, 'float1'),
+            ('yds_pl',    'YDS/PL', 'Yards per play', True, 'float1'),
+            ('pass_pg',   'PASS/G', 'Passing yards per game', True, 'float1'),
+            ('pass_td',   'TD',     'Passing touchdowns', True, 'int'),
+            ('cmp_pct',   'CMP%',   'Completion percentage', True, 'pct1'),
+            ('rush_pg',   'RUSH/G', 'Rushing yards per game', True, 'float1'),
+            ('rush_td',   'TD',     'Rushing touchdowns', True, 'int'),
+            ('ypc',       'YPC',    'Yards per carry', True, 'float1'),
+            ('third_pct', '3RD%',   'Third-down conversion rate', True, 'pct1'),
+        ],
+        'efficiency': [
             ('off_ppa', 'PPA', 'Avg Predicted Points Added Per Play', True, 'epa'),
             ('off_success_rate', 'SCR%', 'Offensive Success Rate', True, 'pct1'),
             ('off_explosiveness', 'EXP', 'Explosiveness', True, 'float2'),
@@ -3377,6 +3395,18 @@ TEAM_COLUMNS = {
     },
     'defense': {
         'standard': [
+            ('opp_pts_pg',    'PTS/G',  'Points allowed per game', True, 'float1'),
+            ('opp_yds_pg',    'YDS/G',  'Total yards allowed per game', True, 'float1'),
+            ('opp_yds_pl',    'YDS/PL', 'Yards allowed per play', True, 'float1'),
+            ('opp_pass_pg',   'PASS/G', 'Passing yards allowed per game', True, 'float1'),
+            ('opp_pass_td',   'TD',     'Passing touchdowns allowed', True, 'int'),
+            ('sacks',         'SACK',   'Sacks', True, 'int'),
+            ('opp_rush_pg',   'RUSH/G', 'Rushing yards allowed per game', True, 'float1'),
+            ('opp_rush_td',   'TD',     'Rushing touchdowns allowed', True, 'int'),
+            ('opp_ypc',       'YPC',    'Yards per carry allowed', True, 'float1'),
+            ('opp_third_pct', '3RD%',   'Third-down conversion rate allowed', True, 'pct1'),
+        ],
+        'efficiency': [
             ('def_ppa', 'PPA', 'Avg Predicted Points Added Per Play Allowed — lower is better', True, 'epa_inv'),
             ('def_success_rate', 'SCR%', 'Success Rate Allowed — lower is better', True, 'pct1'),
             ('def_explosiveness', 'EXP', 'Explosiveness Allowed — lower is better', True, 'float2'),
@@ -3504,12 +3534,14 @@ def _lb_leaders(rows, mode, category, lower_better, view='standard'):
     table = PLAYER_COLUMNS if mode == 'player' else TEAM_COLUMNS
     fmts = {c[0]: c[4] for v in table[category].values() for c in v}
     sortable_in = {}
-    for vname in (view, 'standard', 'advanced'):
+    for vname in (view, *table[category]):
         for c in table[category].get(vname) or []:
             if c[3]:
                 sortable_in.setdefault(c[0], vname)
     out = []
-    for key, label in LEADERBOARD_LEADERS.get((mode, category), []):
+    leaders = (LEADERBOARD_LEADERS.get((mode, category, 'efficiency' if view == 'advanced' else view))
+               or LEADERBOARD_LEADERS.get((mode, category), []))
+    for key, label in leaders:
         present = [r for r in rows if r.get(key) is not None]
         if not present:
             continue
@@ -5501,9 +5533,11 @@ def _category_last_season(category):
 TEAM_COLUMN_GROUPS = {
     ('discipline', 'standard'): [('Turnovers', 4), ('Penalties', 2), ('Possession', 1)],
     ('betting',    'standard'): [('Against the Spread', 5), ('Totals', 2)],
-    ('offense',    'standard'): [('Efficiency', 4), ('Rushing Lanes', 3)],
+    ('offense',    'standard'): [('Total', 3), ('Passing', 3), ('Rushing', 3), ('Downs', 1)],
+    ('offense',  'efficiency'): [('Efficiency', 4), ('Rushing Lanes', 3)],
     ('offense',    'advanced'): [('Passing', 3), ('Rushing', 3), ('Drives', 3)],
-    ('defense',    'standard'): [('Efficiency', 4), ('Rushing Lanes', 3)],
+    ('defense',    'standard'): [('Total', 3), ('Passing', 3), ('Rushing', 3), ('Downs', 1)],
+    ('defense',  'efficiency'): [('Efficiency', 4), ('Rushing Lanes', 3)],
     ('defense',    'advanced'): [('Passing Allowed', 3), ('Rushing Allowed', 3), ('Havoc', 3)],
     ('sp',         'standard'): [('SP+ Ratings', 4), ('Rank', 1)],
     ('savant',     'standard'): [('Savant Rating', 3), ('Context', 2)],
@@ -5511,8 +5545,8 @@ TEAM_COLUMN_GROUPS = {
 }
 
 TEAM_CATEGORY_DEFAULTS = {
-    'offense': ('off_ppa', 'desc'),
-    'defense': ('def_ppa', 'asc'),   # lower is better, so ascending = best first
+    'offense': ('pts_pg', 'desc'),
+    'defense': ('opp_pts_pg', 'asc'),   # lower is better, so ascending = best first
     'sp':      ('rating', 'desc'),
     'savant':  ('net_rating', 'desc'),
     # Both of these come from tables the site collected and never read.
@@ -5526,7 +5560,40 @@ TEAM_CATEGORY_DEFAULTS = {
 #  bare column name -> table-qualified SQL reference. off_ppa/def_ppa/etc. exist
 #  in BOTH team_stats and team_advanced, so an unqualified ORDER BY is ambiguous
 #  once both tables are joined — every sortable column must be qualified.
+def _basic_side(sfx, pre):
+    """team_season_stats pivoted into per-game and rate columns for one side:
+    sfx '' is the team's own figure, 'Opponent' what it allowed."""
+    f = lambda stat: f"sum(value) FILTER (WHERE stat = '{stat}{sfx}')"
+    games = "NULLIF(sum(value) FILTER (WHERE stat = 'games'), 0)"
+    return {
+        f'{pre}yds_pg':    f"{f('totalYards')} / {games}",
+        f'{pre}yds_pl':    f"{f('totalYards')} / NULLIF({f('passAttempts')} + {f('rushingAttempts')}, 0)",
+        f'{pre}pass_pg':   f"{f('netPassingYards')} / {games}",
+        f'{pre}pass_td':   f('passingTDs'),
+        f'{pre}cmp_pct':   f"{f('passCompletions')} / NULLIF({f('passAttempts')}, 0)",
+        f'{pre}rush_pg':   f"{f('rushingYards')} / {games}",
+        f'{pre}rush_td':   f('rushingTDs'),
+        f'{pre}ypc':       f"{f('rushingYards')} / NULLIF({f('rushingAttempts')}, 0)",
+        f'{pre}third_pct': f"{f('thirdDownConversions')} / NULLIF({f('thirdDowns')}, 0)",
+    }
+
+# The defense board's one figure of its own: sacks made (no 'Opponent' suffix).
+_BASIC_SQL = {**_basic_side('', ''), **_basic_side('Opponent', 'opp_'),
+              'sacks': "sum(value) FILTER (WHERE stat = 'sacks')"}
+
+def _basic_val(key, v):
+    """A team_season_stats column as the table shows it."""
+    if v is None:
+        return None
+    if key.endswith('_pct'):
+        return round(v * 100, 1)
+    if key.endswith(('_td', 'sacks')):
+        return int(v)
+    return round(v, 1)
+
 TEAM_SORTABLE_COLS = {
+    **{k: f'bs.{k}' for k in _BASIC_SQL},
+    'pts_pg': 'pt.pts_pg', 'opp_pts_pg': 'pt.opp_pts_pg',
     'tov_margin': 'bx.tov_margin', 'tov_margin_pg': 'bx.tov_margin_pg',
     'tov_pg': 'bx.tov_pg', 'takeaways_pg': 'bx.takeaways_pg',
     'pen_pg': 'bx.pen_pg', 'pen_yds_pg': 'bx.pen_yds_pg', 'top_pg': 'bx.top_pg',
@@ -5565,6 +5632,8 @@ TEAM_LOWER_BETTER = {
     'net_ranking',           # Savant national rank — #1 is best
     # Giving the ball away and being penalised are things you want less of.
     'tov_pg', 'pen_pg', 'pen_yds_pg', 'ats_l',
+    # Everything a defense allows, sacks (its own) aside.
+    *(k for k in _BASIC_SQL if k.startswith('opp_')), 'opp_pts_pg',
 }
 
 # Team brand colours come from CFBD and are not guaranteed usable. A programme
@@ -5961,14 +6030,18 @@ def leaderboards_teams(category='savant'):
     sort_dir    = request.args.get('dir', '')
     page_raw    = request.args.get('page', '1')
     view        = request.args.get('view', 'standard')
-    view        = view if view in ('standard', 'advanced') else 'standard'
+    view        = view if TEAM_COLUMNS[category].get(view) else 'standard'
     heat        = request.args.get('heat', '1') != '0'
     search_q    = request.args.get('q', '').strip()[:40]
     per_page    = _lb_per_page()
 
-    column_defs = TEAM_COLUMNS[category][view] or TEAM_COLUMNS[category]['standard']
+    column_defs = TEAM_COLUMNS[category][view]
 
     default_sort, default_dir = TEAM_CATEGORY_DEFAULTS[category]
+    if default_sort not in {c[0] for c in column_defs}:
+        # A view without the category's headline stat opens on its own first column.
+        default_sort = next(c[0] for c in column_defs if c[3])
+        default_dir = 'asc' if default_sort in TEAM_LOWER_BETTER else 'desc'
     if sort_col not in TEAM_SORTABLE_COLS:
         sort_col = default_sort
         sort_dir = default_dir
@@ -6022,6 +6095,7 @@ def leaderboards_teams(category='savant'):
                 bx.pen_pg, bx.pen_yds_pg, bx.top_pg,
                 ats.ats_pct, ats.ats_w, ats.ats_l, ats.ats_p,
                 ats.cover_margin, ats.ou_over, ats.ou_under,
+                pt.pts_pg, pt.opp_pts_pg, {', '.join(f'bs.{k}' for k in _BASIC_SQL)},
                 RANK() OVER (ORDER BY {sort_sql} {goodness_dir} NULLS LAST) as goodness_rank
             FROM teams t
             LEFT JOIN team_stats ts ON ts.team = t.name AND ts.season = {season}
@@ -6087,6 +6161,21 @@ def leaderboards_teams(category='savant'):
                        AND g.home_points IS NOT NULL AND b.spread IS NOT NULL
                   ) bl GROUP BY team
             ) ats ON ats.team = t.name
+            -- Box-score totals for both sides (pipeline/fetch_team_stats.py).
+            LEFT JOIN (
+                SELECT team, {', '.join(f'{e} AS {k}' for k, e in _BASIC_SQL.items())}
+                  FROM team_season_stats WHERE season = {season} GROUP BY team
+            ) bs ON bs.team = t.name
+            -- Points from the scores themselves, every completed game.
+            LEFT JOIN (
+                SELECT team, avg(pf) AS pts_pg, avg(pa) AS opp_pts_pg FROM (
+                    SELECT home_team AS team, home_points AS pf, away_points AS pa
+                      FROM games WHERE season = {season} AND completed = 1 AND home_points IS NOT NULL
+                    UNION ALL
+                    SELECT away_team, away_points, home_points
+                      FROM games WHERE season = {season} AND completed = 1 AND home_points IS NOT NULL
+                ) sc GROUP BY team
+            ) pt ON pt.team = t.name
             -- The rank beside the name: the committee's latest ranking once
             -- there is one, else the FINAL AP poll (get_team_ranks). Each side
             -- is pinned to a single ranking, since both tables hold every week
@@ -6150,6 +6239,8 @@ def leaderboards_teams(category='savant'):
                 'ats_w': d['ats_w'], 'ats_l': d['ats_l'], 'ats_p': d['ats_p'],
                 'cover_margin': _r(d['cover_margin'], 1),
                 'ou_over': d['ou_over'], 'ou_under': d['ou_under'],
+                'pts_pg': _r(d['pts_pg'], 1), 'opp_pts_pg': _r(d['opp_pts_pg'], 1),
+                **{k: _basic_val(k, d[k]) for k in _BASIC_SQL},
                 'off_scoring_opps': d['off_scoring_opps'], 'off_pts_per_opp': _r(d['off_pts_per_opp'], 2),
                 'off_field_pos_avg_start': _r(d['off_field_pos_avg_start'], 1),
                 'rating': _r(d['rating'], 1), 'offense_rating': _r(d['offense_rating'], 1),
@@ -6200,16 +6291,16 @@ def leaderboards_teams(category='savant'):
             category_note = (f'{src} runs through {last}. Nothing is recorded for {season} '
                              f'yet, so this table is empty for the season selected.')
 
-    has_advanced = len(TEAM_COLUMNS[category]['advanced']) > 0
+    views = [(v, v.title()) for v, cols in TEAM_COLUMNS[category].items() if cols]
     return render_template('leaderboards.html',
-        mode='team', teams=teams_out, category=category, view=view, rank_poll=rank_poll,
+        mode='team', views=views, teams=teams_out, category=category, view=view, rank_poll=rank_poll,
         category_note=category_note,
         season=season, available_seasons=get_available_seasons(),
         conferences=conferences, all_teams=all_teams,
         conf_filter=conf_filter, team_filter=team_filter,
         sort_col=sort_col, sort_dir=sort_dir,
         column_defs=column_defs, current_filters=current_filters,
-        has_advanced=has_advanced,
+        has_advanced=len(views) > 1,
         pagination=pagination,
         column_groups=TEAM_COLUMN_GROUPS.get((category, view)),
         pool_avg=pool_avg, pool_size=pool_size,

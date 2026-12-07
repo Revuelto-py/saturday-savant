@@ -207,8 +207,9 @@
     <span class="lb-board-view">
         {% if has_advanced %}
         <div class="lb-seg" role="group" aria-label="Stat view">
-            <a href="{{ cat_path(category) }}?{{ dict(current_filters, view='standard', sort='', dir='', page='') | urlencode }}" onclick="return lbGo(this)" aria-pressed="{{ 'true' if view == 'standard' else 'false' }}">Standard</a>
-            <a href="{{ cat_path(category) }}?{{ dict(current_filters, view='advanced', sort='', dir='', page='') | urlencode }}" onclick="return lbGo(this)" aria-pressed="{{ 'true' if view == 'advanced' else 'false' }}">Advanced</a>
+            {% for v, label in views | default([('standard', 'Standard'), ('advanced', 'Advanced')]) %}
+            <a href="{{ cat_path(category) }}?{{ dict(current_filters, view=v, sort='', dir='', page='') | urlencode }}" onclick="return lbGo(this)" aria-pressed="{{ 'true' if view == v else 'false' }}">{{ label }}</a>
+            {% endfor %}
         </div>
         {% endif %}
         {% include '_lb_heat_control.html' %}
