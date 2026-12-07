@@ -3325,8 +3325,8 @@ POSITION_GROUPS = {
 }
 
 TEAM_COLUMNS = {
-    # Turnovers, penalties and possession — from game_boxstats, which carries one
-    # row per team per game. Margin is the season total, because that is how the
+    # Turnovers, penalties and possession — CFBD's season totals (team_season_stats).
+    # Margin is the season total, because that is how the
     # number is quoted; the per-game rate sits beside it for comparability across
     # teams that have played a different number of games.
     'discipline': {
@@ -5508,14 +5508,9 @@ def leaderboards(category='passing'):
 # standalone categories) are now folded into the Defense/Offense Advanced views.
 @data_cache.memoize(timeout=86400)
 def _category_last_season(category):
-    """Newest season a borrowed-table category actually covers.
-
-    game_boxstats stops at 2025 and betting_lines runs into the current year, so
-    a reader who opens Turnovers on the live season gets a grid of dashes. This
-    is what lets the page say why instead of looking broken."""
-    sql = ('SELECT max(g.season) FROM games g JOIN game_boxstats b ON b.game_id = g.id'
-           if category == 'discipline' else
-           'SELECT max(g.season) FROM games g JOIN betting_lines b ON b.game_id = g.id '
+    """Newest season the betting board actually covers, so a season with no
+    lines yet can say why instead of showing a grid of dashes."""
+    sql = ('SELECT max(g.season) FROM games g JOIN betting_lines b ON b.game_id = g.id '
            'AND b.spread IS NOT NULL WHERE g.completed = 1')
     conn = get_db()
     try:
@@ -6102,33 +6097,23 @@ def leaderboards_teams(category='savant'):
             LEFT JOIN team_advanced adv ON adv.team = t.name AND adv.season = {season}
             LEFT JOIN sp_ratings sp ON sp.team = t.name AND sp.season = {season}
             LEFT JOIN savant_ratings svr ON svr.team = t.name AND svr.season = {season}
-            -- Turnovers / penalties / possession. game_boxstats carries one row
-            -- per team per game, but its `team` column is ESPN's full name
-            -- ("Connecticut Huskies") and matches none of teams.name — so the
-            -- side is taken from is_home and the identity from games instead.
-            -- Every one of the 8,631 covered games has exactly one row per side.
+            -- Turnovers / penalties / possession: CFBD's season totals in
+            -- team_season_stats, which every season has (game_boxstats stops at 2025).
             LEFT JOIN (
-                SELECT team, sum(opp_tov - tov) AS tov_margin,
-                       avg(opp_tov - tov) AS tov_margin_pg,
-                       avg(tov) AS tov_pg, avg(opp_tov) AS takeaways_pg,
-                       avg(pen) AS pen_pg, avg(pen_yds) AS pen_yds_pg,
-                       avg(poss) / 60.0 AS top_pg
+                SELECT team, take - tov AS tov_margin, (take - tov) / gp AS tov_margin_pg,
+                       tov / gp AS tov_pg, take / gp AS takeaways_pg,
+                       pen / gp AS pen_pg, pen_yds / gp AS pen_yds_pg,
+                       poss / gp / 60.0 AS top_pg
                   FROM (
-                    SELECT g.home_team AS team, bh.turnovers AS tov, ba.turnovers AS opp_tov,
-                           bh.penalties AS pen, bh.penalty_yards AS pen_yds,
-                           bh.poss_seconds AS poss
-                      FROM games g
-                      JOIN game_boxstats bh ON bh.game_id = g.id AND bh.is_home = 1
-                      JOIN game_boxstats ba ON ba.game_id = g.id AND ba.is_home = 0
-                     WHERE g.season = {season} AND g.completed = 1
-                    UNION ALL
-                    SELECT g.away_team, ba.turnovers, bh.turnovers,
-                           ba.penalties, ba.penalty_yards, ba.poss_seconds
-                      FROM games g
-                      JOIN game_boxstats bh ON bh.game_id = g.id AND bh.is_home = 1
-                      JOIN game_boxstats ba ON ba.game_id = g.id AND ba.is_home = 0
-                     WHERE g.season = {season} AND g.completed = 1
-                  ) bs GROUP BY team
+                    SELECT team,
+                           NULLIF(sum(value) FILTER (WHERE stat = 'games'), 0) AS gp,
+                           sum(value) FILTER (WHERE stat = 'turnovers') AS tov,
+                           sum(value) FILTER (WHERE stat = 'turnoversOpponent') AS take,
+                           sum(value) FILTER (WHERE stat = 'penalties') AS pen,
+                           sum(value) FILTER (WHERE stat = 'penaltyYards') AS pen_yds,
+                           sum(value) FILTER (WHERE stat = 'possessionTime') AS poss
+                      FROM team_season_stats WHERE season = {season} GROUP BY team
+                  ) s
             ) bx ON bx.team = t.name
             -- Against the spread. betting_lines stores the spread from the home
             -- side's perspective with negative meaning the home team is favoured,
@@ -6282,14 +6267,10 @@ def leaderboards_teams(category='savant'):
     # Say why a borrowed-table category is empty rather than leaving a grid of
     # dashes to read as a bug.
     category_note = None
-    if category in ('discipline', 'betting') and teams_out:
-        key = 'tov_margin' if category == 'discipline' else 'ats_pct'
-        if all(t.get(key) is None for t in teams_out):
-            last = _category_last_season(category)
-            src = ('Turnover, penalty and possession data' if category == 'discipline'
-                   else 'Betting lines')
-            category_note = (f'{src} runs through {last}. Nothing is recorded for {season} '
-                             f'yet, so this table is empty for the season selected.')
+    if category == 'betting' and teams_out and all(t.get('ats_pct') is None for t in teams_out):
+        category_note = (f'Betting lines run through {_category_last_season(category)}. '
+                         f'Nothing is recorded for {season} yet, so this table is empty '
+                         f'for the season selected.')
 
     views = [(v, v.title()) for v, cols in TEAM_COLUMNS[category].items() if cols]
     return render_template('leaderboards.html',
