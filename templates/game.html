@@ -317,6 +317,7 @@
                 {{ gh_num('away') }}
             </div>
             <div class="hx-mid">
+                {% if is_cfp %}<img class="hx-cfp" src="{{ url_for('static', filename='cfp-mark.webp') }}" alt="" width="142" height="180">{% endif %}
                 {% if is_live %}
                 <span class="hx-live"><span class="gx-dot" aria-hidden="true"></span>Live</span>
                 <span class="hx-big"><span class="hx-lg">{{ clock_wide }}</span><span class="hx-sm">{{ clock }}</span></span>

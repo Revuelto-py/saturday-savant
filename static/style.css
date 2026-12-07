@@ -8302,6 +8302,9 @@ a.hx-name:active{opacity:.72}
 .hx-side--home .hx-ball{right:calc(100% + 10px)}
 .hx-side--home .hx-ball svg{transform:scaleX(-1)}
 .hx-mid{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:clamp(190px,19vw,240px);text-align:center}
+/* A playoff game wears the CFP mark at the head of the centre column, where a
+   broadcast puts the event's own badge; shadowed like the team logos. */
+.hx-cfp{width:auto;height:clamp(52px,5vw,62px);margin-bottom:4px;filter:drop-shadow(0 8px 20px rgba(0,0,0,.4))}
 .hx-live{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:rgba(217,48,54,.92)}
 .hx-live .gx-dot{width:7px;height:7px;background:#fff}
 .hx-big{font-family:var(--font-display);font-stretch:var(--display-stretch);font-size:clamp(40px,4.2vw,50px);font-weight:850;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -8397,6 +8400,7 @@ a.hx-name:active{opacity:.72}
     .hx-side--away .hx-ball{left:calc(100% + 8px)}
     .hx-side--home .hx-ball{right:calc(100% + 8px)}
     .hx-mid{min-width:150px;gap:8px}
+    .hx-cfp{height:44px;margin-bottom:2px}
     .hx-big{font-size:clamp(28px,3.6vw,36px)}
     .hx-small{font-size:14px}
     .hx-field{width:520px;margin-top:22px}
@@ -8434,6 +8438,10 @@ a.hx-name:active{opacity:.72}
     .hx-side--away .hx-ball{left:calc(100% + 4px)}
     .hx-side--home .hx-ball{right:calc(100% + 4px)}
     .hx-mid{min-width:0;gap:5px;padding-top:84px}
+    /* On a phone the mark fills the gap between the logos, centred on them
+       (8 + 46 + 25 + the 5px gap = the 84px the state text sits at). */
+    .hx-mid:has(.hx-cfp){padding-top:8px}
+    .hx-cfp{height:46px;margin-bottom:25px;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
     .hx-live{height:20px;gap:5px;padding:0 8px;font-size:11px}
     .hx-live .gx-dot{width:6px;height:6px}
     .hx-big{font-size:22px}
