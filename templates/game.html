@@ -261,7 +261,8 @@
 {% set rec_away = records.away or ((preview.away.wins, preview.away.losses) if preview and preview.away.games else none) %}
 {% set rec_home = records.home or ((preview.home.wins, preview.home.losses) if preview and preview.home.games else none) %}
 {% set venue_line = (venue_name ~ (', ' ~ venue_location.split(',')[0] if venue_location else '')) if venue_name else '' %}
-{% set back_label = 'Postseason games' if is_post else 'Week ' ~ week_num ~ ' games' %}
+{% set is_cfp = is_post and ('college football playoff' in (notes or '')|lower or 'cfp' in (notes or '')|lower) %}
+{% set back_label = ('CFP games' if is_cfp else 'Bowl games') if is_post else 'Week ' ~ week_num ~ ' games' %}
 {% set ot = '' if [home_q|length, away_q|length]|max <= 4 else ('/OT' if [home_q|length, away_q|length]|max == 5 else '/' ~ ([home_q|length, away_q|length]|max - 4) ~ 'OT') %}
 {# "Q3 6:34" reads "Q3 · 6:34" on wide screens; "Halftime" and "End of Q1" stay as they are. #}
 {% set clock = ls.get('clock') or 'In progress' %}
@@ -304,7 +305,7 @@
     {% if game[9] %}<img class="hx-mark hx-mark--home" src="{{ game[9] }}" alt="" aria-hidden="true" loading="lazy" data-px="500">{% endif %}
     <div class="hx-in">
         <div class="hx-top">
-            <a class="hx-back" href="{{ url_for('games_hub', season=game_season, week=week_num, stype='postseason' if is_post else 'regular') }}" aria-label="Back to {{ back_label }}">
+            <a class="hx-back" href="{{ url_for('games_hub', season=game_season, week=week_num, stype=('cfp' if is_cfp else 'postseason') if is_post else 'regular') }}" aria-label="Back to {{ back_label }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span class="hx-lg">{{ back_label }}</span></a>
             <span class="hx-sm hx-label">{{ gx_week }}</span>
             {% if is_live %}<span class="hx-lg hx-where">{{ [notes, venue_line, wx, ('On ' ~ tv_broadcast) if tv_broadcast else ''] | select | join(' · ') }}</span>{% endif %}

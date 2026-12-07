@@ -2232,6 +2232,13 @@ def get_frozen_forecasts(cursor, game_ids):
     return out
 
 
+# A postseason game the CFP owns, by its notes — the same test /bracket uses.
+# ponytail: 2016's semifinals carry no notes, so they land with the bowls;
+# /bracket recovers them from seeds if that ever matters here.
+_CFP_SQL = ("(COALESCE(g.notes, '') ILIKE '%%college football playoff%%'"
+            " OR COALESCE(g.notes, '') ILIKE '%%cfp%%')")
+
+
 def get_game_label(notes):
     if not notes: return 'Bowl Games'
     if 'National Championship' in notes: return 'National Championship'
@@ -4429,22 +4436,28 @@ def games_hub():
         if season not in seasons:
             season = seasons[0]
 
-        # Weeks available for the chosen season (regular first, postseason last).
-        # DISTINCT requires ORDER BY cols to be selected; 'SeasonType.REGULAR'
-        # sorts after 'SeasonType.POSTSEASON', so DESC puts regular weeks first
-        # and the postseason last, which is the order we want.
-        cursor.execute('''
-            SELECT DISTINCT week, season_type FROM games WHERE season = %s
-            ORDER BY season_type DESC, week
+        # Weeks available for the chosen season (regular first, then bowls,
+        # then the playoff). DISTINCT requires ORDER BY cols to be selected;
+        # 'SeasonType.REGULAR' sorts after 'SeasonType.POSTSEASON', so DESC
+        # puts regular weeks first. The postseason is one CFBD week, split here
+        # into bowls and CFP (false sorts before true).
+        cursor.execute(f'''
+            SELECT DISTINCT g.week, g.season_type,
+                   g.season_type = 'SeasonType.POSTSEASON' AND {_CFP_SQL} AS cfp
+            FROM games g WHERE g.season = %s
+            ORDER BY g.season_type DESC, g.week, cfp
         ''', (season,))
         week_options = []
-        for w, st in cursor.fetchall():
-            is_post = 'POSTSEASON' in (st or '')
-            week_options.append({
-                'week': w,
-                'stype': 'postseason' if is_post else 'regular',
-                'label': 'Postseason' if is_post else f'Week {w}',
-            })
+        for w, st, cfp in cursor.fetchall():
+            if cfp:
+                week_options.append({'week': w, 'stype': 'cfp', 'short': 'CFP',
+                                     'label': 'College Football Playoff'})
+            elif 'POSTSEASON' in (st or ''):
+                week_options.append({'week': w, 'stype': 'postseason', 'short': 'Bowls',
+                                     'label': 'Bowl Games'})
+            else:
+                week_options.append({'week': w, 'stype': 'regular', 'short': w,
+                                     'label': f'Week {w}'})
 
         sel_week = request.args.get('week', type=int)
         sel_stype = request.args.get('stype', 'regular')
@@ -4463,14 +4476,27 @@ def games_hub():
             _cur_stype = 'postseason' if 'POSTSEASON' in (_cst or '') else 'regular'
             if _cur_stype == 'regular':
                 _cur = max(_cur or 1, 1)
+            else:
+                # Bowls and CFP share the week; land on whichever owns the
+                # nearest kickoff.
+                cursor.execute(f'''
+                    SELECT {_CFP_SQL} FROM games g
+                     WHERE g.season = %s AND g.season_type = 'SeasonType.POSTSEASON'
+                       AND g.start_date IS NOT NULL AND g.start_date <> ''
+                     ORDER BY ABS(EXTRACT(EPOCH FROM (g.start_date::timestamptz - now())))
+                     LIMIT 1
+                ''', (season,))
+                _row = cursor.fetchone()
+                if _row and _row[0]:
+                    _cur_stype = 'cfp'
             match = (next((o for o in week_options
                            if o['stype'] == _cur_stype and o['week'] == _cur), None)
                      or next((o for o in week_options
                               if o['stype'] == 'regular' and o['week'] == 1), None)
                      or (week_options[0] if week_options
-                         else {'week': 1, 'stype': 'regular'}))
+                         else {'week': 1, 'stype': 'regular', 'label': 'Week 1'}))
         sel_week, sel_stype = match['week'], match['stype']
-        db_stype = 'SeasonType.POSTSEASON' if sel_stype == 'postseason' else 'SeasonType.REGULAR'
+        db_stype = 'SeasonType.REGULAR' if sel_stype == 'regular' else 'SeasonType.POSTSEASON'
 
         sel_conf = request.args.get('conf', '')
         sel_team = request.args.get('team', '')
@@ -4491,6 +4517,10 @@ def games_hub():
         else:
             where.append('g.week = %s AND g.season_type = %s')
             params += [sel_week, db_stype]
+            if sel_stype == 'cfp':
+                where.append(_CFP_SQL)
+            elif sel_stype == 'postseason':
+                where.append(f'NOT {_CFP_SQL}')
             if sel_conf:
                 where.append('(t1.conference = %s OR t2.conference = %s)')
                 params += [sel_conf, sel_conf]
@@ -4582,12 +4612,7 @@ def games_hub():
         week_upsets.sort(key=lambda u: u['fav_prob'], reverse=True)   # biggest surprise first
 
         # Label the section to match the view, so header and contents agree.
-        if sel_team:
-            upsets_label = sel_team
-        elif sel_stype == 'postseason':
-            upsets_label = 'Postseason'
-        else:
-            upsets_label = f'Week {sel_week}'
+        upsets_label = sel_team or match['label']
     finally:
         release_db(conn)
 

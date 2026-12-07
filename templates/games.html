@@ -37,7 +37,7 @@
         <div class="gm-week-list">
             {% for o in week_options %}
             <a class="gm-week{{ ' is-active' if loop.index0 == cur.i else '' }}" href="{{ url_for('games_hub', season=season, week=o.week, stype=o.stype, conf=(sel_conf or none)) }}"
-               {% if loop.index0 == cur.i %}aria-current="page"{% endif %} aria-label="{{ o.label }}">{{ 'Bowls' if o.stype == 'postseason' else o.week }}</a>
+               {% if loop.index0 == cur.i %}aria-current="page"{% endif %} aria-label="{{ o.label }}">{{ o.short }}</a>
             {% endfor %}
         </div>
         {% if next %}<a class="gm-step" href="{{ url_for('games_hub', season=season, week=next.week, stype=next.stype, conf=(sel_conf or none)) }}" aria-label="Next week">{% else %}<span class="gm-step" aria-hidden="true">{% endif %}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>{% if next %}</a>{% else %}</span>{% endif %}
