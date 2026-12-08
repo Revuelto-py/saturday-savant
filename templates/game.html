@@ -298,7 +298,19 @@
 {%- elif is_scheduled %}{% if forecast %}{% set v = fc_away if side == 'away' else fc_home %}<b class="hx-num{{ ' is-dog' if v < 100 - v }}">{{ v }}<small>%</small></b>{% endif %}
 {%- else %}<b class="hx-num">{{ pts }}</b>{% endif %}
 {%- endmacro %}
-{% macro call() %}<a href="/savant-forecast">Savant</a> had {{ fav_ab }} {{ [fc_home, fc_away] | max }}%<span class="hx-chip is-{{ 'hit' if forecast.correct else 'miss' }}">{{ 'Called it' if forecast.correct else ('Upset' if forecast.is_upset else 'Miss') }}</span>{% endmacro %}
+{# A finished game's pre-kickoff Savant Forecast: each side's chance under its own
+   score, split in the hero's team colours, then the verdict. Called it is a
+   correct pick, Upset a wrong one at 60%+, Miss a wrong one on a near toss-up. #}
+{% macro verdict_bar(cls) %}
+{%- set vd = 'hit' if forecast.correct else ('upset' if forecast.is_upset else 'miss') %}
+<div class="hx-fc {{ cls }}">
+    <p class="sr-only">Savant Forecast before kickoff: {{ away_team }} {{ fc_away }}%, {{ home_team }} {{ fc_home }}%.</p>
+    <div class="hx-fc-bar" aria-hidden="true"><span{% if fc_away > fc_home %} class="is-fav"{% endif %}>{{ fc_away }}%</span><span class="hx-fc-track" style="grid-template-columns:{{ fc_away }}fr {{ fc_home }}fr"><i></i><i></i></span><span{% if fc_home > fc_away %} class="is-fav"{% endif %}>{{ fc_home }}%</span></div>
+    <p class="hx-fc-v"><a href="/savant-forecast">Savant Forecast</a><span class="hx-fc-sep" aria-hidden="true"></span><span class="hx-fc-vd is-{{ vd }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        {%- if vd == 'hit' %}<path d="M5 12.5l4.5 4.5L19 7.5"/>{% elif vd == 'upset' %}<path d="M13 2.5L4.5 13.5h7l-1 8 8.5-11h-7z"/>{% else %}<path d="M7 7l10 10M17 7L7 17"/>{% endif -%}
+    </svg>{{ {'hit': 'Called it', 'upset': 'Upset', 'miss': 'Miss'}[vd] }}</span></p>
+</div>
+{%- endmacro %}
 <header class="hx hx--{{ gx_state }}"{% if is_live %} data-gid="{{ game[0] }}" data-live-self{% endif %}
         style="--hx-a:{{ white_knob(away_color) }};--hx-a2:{{ shade(white_knob(away_color), 0.55) }};--hx-h:{{ white_knob(home_color) }};--hx-h2:{{ shade(white_knob(home_color), 0.55) }};--hx-pa:{{ gx_pair[0] }};--hx-ph:{{ gx_pair[1] }}">
     {% if game[10] %}<img class="hx-mark hx-mark--away" src="{{ game[10] }}" alt="" aria-hidden="true" loading="lazy" data-px="500">{% endif %}
@@ -329,7 +341,7 @@
                 {% else %}
                 <span class="hx-big hx-final">Final{{ ot }}</span>
                 <span class="hx-small">{{ hero_date }}</span>
-                {% if forecast %}<span class="hx-lg hx-call">{{ call() }}</span>{% endif %}
+                {% if forecast %}{{ verdict_bar('hx-lg') }}{% endif %}
                 {% endif %}
             </div>
             <div class="hx-side hx-side--home{{ ' is-lost' if away_won_final }}">
@@ -339,7 +351,7 @@
         </div>
 
         {% if game_final and forecast %}
-        <p class="hx-sm hx-line hx-call">{{ call() }}</p>
+        {{ verdict_bar('hx-sm') }}
         {% elif is_scheduled and rivalry_name %}
         <p class="hx-sm hx-line"><span class="hx-troph">{{ trophy }}{{ rivalry_name }}</span></p>
         {% endif %}

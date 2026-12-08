@@ -8280,7 +8280,7 @@ a.pp-log-row:focus-visible, a.pp-career-row:focus-visible { outline: 2px solid v
 .hx-back svg{width:15px;height:15px;flex:none}
 .hx-back:hover{color:#fff}
 .hx-back:active{transform:scale(.96)}
-.hx-back:focus-visible,.hx-name:focus-visible,.hx-call a:focus-visible,.hx-foot a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.hx-back:focus-visible,.hx-name:focus-visible,.hx-fc-v a:focus-visible,.hx-foot a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
 .hx-match{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:clamp(30px,3.5vw,44px);margin-top:26px}
 .hx-side{display:flex;align-items:center;gap:clamp(20px,2.7vw,34px);min-width:0}
 .hx-side--away{justify-content:flex-end}
@@ -8324,12 +8324,28 @@ a.hx-name:active{opacity:.72}
 .hx-troph{display:inline-flex;align-items:center;gap:6px;font-weight:650;color:#f3d38a}
 .hx-troph svg{width:16px;height:16px;flex:none}
 .hx-mid .hx-troph{font-size:14px}
-.hx-call{display:inline-flex;align-items:center;gap:8px;margin-top:2px;font-size:14px;color:#d0d4d8;white-space:nowrap}
-.hx-call a,.hx-foot a{color:inherit;text-decoration:none}
-.hx-call a:hover,.hx-foot a:hover{color:#fff;text-decoration:underline}
-.hx-chip{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:800;flex:none}
-.hx-chip.is-miss{background:rgba(255,107,107,.16);color:#ff9a9a}
-.hx-chip.is-hit{background:rgba(0,184,122,.18);color:#6fdc9a}
+/* A finished game's pre-kickoff forecast: each side's chance sits under its own
+   score (away left, home right), split in the hero pair colours; the favourite's
+   number is bold. Then the verdict, its icon in its tone (check, bolt, cross), so
+   colour is never the only carrier. */
+.hx-fc{display:flex;flex-direction:column;align-items:center;gap:9px;width:clamp(210px,21vw,264px);margin-top:4px}
+.hx-fc-bar{display:flex;align-items:center;gap:10px;width:100%;font-size:13.5px;line-height:1;color:#c4c8cc;font-variant-numeric:tabular-nums}
+.hx-fc-bar>span:not(.hx-fc-track){flex:none;min-width:32px;text-align:left}
+.hx-fc-bar>span:first-child{text-align:right}
+.hx-fc-bar .is-fav{font-weight:750;color:#fff}
+.hx-fc-track{flex:1;display:grid;gap:3px;height:6px}
+.hx-fc-track i{border-radius:3px 0 0 3px;background:var(--hx-pa)}
+.hx-fc-track i+i{border-radius:0 3px 3px 0;background:var(--hx-ph)}
+.hx-fc-v{display:flex;align-items:center;justify-content:center;gap:10px;margin:0;font-size:14px;line-height:1.3;color:#d0d4d8;white-space:nowrap}
+.hx-fc-sep{width:1px;height:13px;background:rgba(255,255,255,.3)}
+.hx-fc-vd{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#fff}
+.hx-fc-vd svg{width:13px;height:13px;flex:none}
+.hx-fc-vd.is-hit svg{color:#6fdc9a}
+.hx-fc-vd.is-upset svg{color:#ffbf5e}
+.hx-fc-vd.is-miss svg{color:#b4bac0}
+.hx-fc-v a,.hx-foot a{color:inherit;text-decoration:none}
+.hx-fc-v a:hover,.hx-foot a:hover{color:#fff;text-decoration:underline}
+.hx-fc-v a:active,.hx-foot a:active{opacity:.72}
 .hx-line{display:flex;justify-content:center;align-items:center;gap:6px;margin:22px 0 0;font-size:15px;color:#d0d4d8;text-align:center}
 .hx-line b{color:#fff}
 .hx-foot{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 0;margin-top:34px;padding-top:18px;border-top:1px solid rgba(255,255,255,.12);font-size:14px;color:#d0d4d8;font-variant-numeric:tabular-nums}
@@ -8408,6 +8424,8 @@ a.hx-name:active{opacity:.72}
     .hx-side--away .hx-ball{left:calc(100% + 8px)}
     .hx-side--home .hx-ball{right:calc(100% + 8px)}
     .hx-mid{min-width:150px;gap:8px}
+    .hx-fc{width:200px;gap:8px}
+    .hx-fc-bar,.hx-fc-v{font-size:13px}
     .hx-cfp{height:44px;margin-bottom:2px}
     .hx-big{font-size:clamp(28px,3.6vw,36px)}
     .hx-small{font-size:14px}
@@ -8456,8 +8474,11 @@ a.hx-name:active{opacity:.72}
     .hx-small{font-size:13px}
     .hx-in p.hx-line{display:flex;margin-top:18px;font-size:14px}
     .hx-line .hx-troph{font-size:14px}
-    .hx-call{white-space:normal;flex-wrap:wrap}
-    .hx-call a{padding-block:12px;margin-block:-12px}
+    /* Under the scores, as wide as the gap between them, so each chance sits
+       below its own team. Three classes to beat .hx-in .hx-sm's revert. */
+    .hx-in .hx-fc.hx-sm{display:flex;width:min(100%,300px);margin:16px auto 0;gap:8px}
+    .hx-fc-v{font-size:13.5px}
+    .hx-fc-v a{padding-block:14px;margin-block:-14px}
     .hx-dd{flex-direction:column;font-size:13px;line-height:1.3}
     .hx-dd span+span::before{content:none}
     .hx-field{margin:14px auto 0}
