@@ -9741,6 +9741,16 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .bkx-card.fin .bkx-cap { color: #d9b45a; }
 .bkx-card.is-link { cursor: pointer; }
 .bkx-card.is-link:hover { box-shadow: inset 0 0 0 1px rgba(124,201,251,.45); }
+/* Game cards lift on hover, as the /games cards do (the one motion the user kept
+   on this page, 2026-12-08). Their connector lines are the card's own ::before
+   and ::after, so those move back down by the same amount on the same curve and
+   the bracket's joins never kink. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .bkx-card.is-link, .bkx-card.is-link::before, .bkx-card.is-link::after { transition: transform .2s var(--rkp-ease); }
+    .bkx-card.is-link:hover { transform: translateY(-2px); }
+    .bkx-card.is-link:hover::before, .bkx-card.is-link:hover::after { transform: translateY(2px); }
+    .bkx-card.is-link:active, .bkx-card.is-link:active::before, .bkx-card.is-link:active::after { transform: none; }
+}
 .bkx-cap { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 11.5px; font-weight: 700; color: #8f969c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bkx-live { padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 800; color: #fff; background: #d93036; }
 .bkx-slot { display: flex; align-items: center; gap: 8px; height: 30px; min-width: 0; }
