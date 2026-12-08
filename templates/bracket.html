@@ -2,20 +2,6 @@
 {% block title %}{{ season }} College Football Playoff Bracket · Saturday Savant{% endblock %}
 {% block og_description %}The {{ season }} College Football Playoff bracket: every seed, result and champion, with how the committee's ranking built the field. Every playoff from 2016 on, one season at a time.{% endblock %}
 
-{% block head_extra %}
-<style>
-/* Moving between seasons, or between this page and the rankings, is one page
-   becoming another: the title and the CFP mark carry over, and this season's
-   seeds fly between the rankings strip and their spots in the bracket. */
-@view-transition { navigation: auto; }
-::view-transition-group(*) { animation-duration: .55s; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
-@media (prefers-reduced-motion: reduce) {
-    ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-}
-</style>
-{% endblock %}
-
 {% block content %}
 {% set mark = url_for('static', filename='cfp-mark.webp') %}
 
@@ -31,13 +17,12 @@
   {%- else -%}{{ fallback or 'To be decided' }}{%- endif -%}
 {%- endmacro %}
 
-{# One team in a card. While the field is a projection each seed appears once,
-   so its logo carries a transition name the rankings strip shares. #}
-{% macro side(s, m, wait, bye, vt) %}
+{# One team in a card. #}
+{% macro side(s, m, wait, bye) %}
   {% if s %}
   <div class="bkx-slot{{ ' is-w' if s.is_winner }}{{ ' is-l' if s.is_loser }}">
     <span class="bkx-sd">{{ s.seed or '–' }}</span>
-    {% if s.logo %}<img class="bkx-lg" src="{{ s.logo }}" alt="" width="22" height="22" loading="lazy"{% if vt and s.seed %} style="view-transition-name: seed-{{ s.seed }}"{% endif %}>{% else %}<span class="bkx-dot" aria-hidden="true"></span>{% endif %}
+    {% if s.logo %}<img class="bkx-lg" src="{{ s.logo }}" alt="" width="22" height="22" loading="lazy">{% else %}<span class="bkx-dot" aria-hidden="true"></span>{% endif %}
     <a class="bkx-tn" href="{{ team_url(s.name, season) }}">{{ s.name }}</a>
     {% if bye %}<span class="bkx-tag">Bye</span>{% endif %}
     {% if s.points is not none and m.completed %}<b class="bkx-pts">{{ s.points }}</b>{% endif %}
@@ -47,13 +32,13 @@
   {% endif %}
 {% endmacro %}
 
-{% macro card(m, caption, cls='', wait_top='To be decided', wait_bottom='To be decided', bye_ok=False, i=0, vt=False) %}
-<div class="bkx-card {{ cls }}{{ ' is-link' if m.game_id }}" style="--i: {{ i }}"
+{% macro card(m, caption, cls='', wait_top='To be decided', wait_bottom='To be decided', bye_ok=False) %}
+<div class="bkx-card {{ cls }}{{ ' is-link' if m.game_id }}"
      {% if m.game_id %}data-game="/game/{{ m.game_id }}" role="link" tabindex="0"
      aria-label="{{ caption }}: {% if m.top and m.bottom %}{{ m.top.name }}{% if m.completed %} {{ m.top.points }}{% endif %}, {{ m.bottom.name }}{% if m.completed %} {{ m.bottom.points }}{% endif %}{% else %}teams to be decided{% endif %}{% if m.winner %}, final, {{ m.winner }} won{% elif m.live %}, in progress{% endif %}. Open game."{% endif %}>
   <div class="bkx-cap">{{ caption }}{% if m.live %}<span class="bkx-live">Live</span>{% endif %}</div>
-  {{ side(m.top, m, wait_top, bye_ok and m.top and m.top.is_bye and not m.completed, vt) }}
-  {{ side(m.bottom, m, m.feed or wait_bottom, False, vt) }}
+  {{ side(m.top, m, wait_top, bye_ok and m.top and m.top.is_bye and not m.completed) }}
+  {{ side(m.bottom, m, m.feed or wait_bottom, False) }}
 </div>
 {% endmacro %}
 
@@ -111,7 +96,7 @@
 </section>
 {% endif %}
 
-{% set sf = bracket.semifinals %}{% set nc = bracket.championship %}{% set vt = projection|length > 0 %}
+{% set sf = bracket.semifinals %}{% set nc = bracket.championship %}
 {% if not four_team %}
   {% set r1 = bracket.round1 %}{% set qf = bracket.quarterfinals %}
   {# The first round in bracket order: each game beside the quarterfinal it feeds. #}
@@ -123,28 +108,28 @@
 {% if four_team %}
     <div class="bkx-heads k4" aria-hidden="true"><span>Semifinals</span><span class="is-gold">National Championship</span><span class="is-gold">Champion</span></div>
     <div class="bkx-body k4">
-        <div class="bkx-col" style="--c: 0"><div class="bkx-pair">
-            {{ card(sf[0], cap('Semifinal', sf[0]), '', i=0) }}
-            {{ card(sf[1], cap('Semifinal', sf[1]), '', i=1) }}
+        <div class="bkx-col"><div class="bkx-pair">
+            {{ card(sf[0], cap('Semifinal', sf[0]), '') }}
+            {{ card(sf[1], cap('Semifinal', sf[1]), '') }}
         </div></div>
-        <div class="bkx-col" style="--c: 1">{{ card(nc, 'National Championship', 'in out fin', awaiting(sf[0], 'Semifinal 1 winner'), awaiting(sf[1], 'Semifinal 2 winner')) }}</div>
-        <div class="bkx-col" style="--c: 2">{{ champ_card() }}</div>
+        <div class="bkx-col">{{ card(nc, 'National Championship', 'in out fin', awaiting(sf[0], 'Semifinal 1 winner'), awaiting(sf[1], 'Semifinal 2 winner')) }}</div>
+        <div class="bkx-col">{{ champ_card() }}</div>
     </div>
 {% else %}
     <div class="bkx-heads" aria-hidden="true"><span>First round</span><span>Quarterfinals</span><span>Semifinals</span><span class="is-gold">National Championship</span><span class="is-gold">Champion</span></div>
     <div class="bkx-body">
-        <div class="bkx-col" style="--c: 0">
-            {% for m in r1o %}{{ card(m, 'First round · on campus', 'out', i=loop.index0, vt=vt) }}{% endfor %}
+        <div class="bkx-col">
+            {% for m in r1o %}{{ card(m, 'First round · on campus', 'out') }}{% endfor %}
         </div>
-        <div class="bkx-col" style="--c: 1">
-            {% for pair in [qf[:2], qf[2:]] %}<div class="bkx-pair">{% for m in pair %}{{ card(m, cap('Quarterfinal', m), '', bye_ok=True, i=loop.index0, vt=vt) }}{% endfor %}</div>{% endfor %}
+        <div class="bkx-col">
+            {% for pair in [qf[:2], qf[2:]] %}<div class="bkx-pair">{% for m in pair %}{{ card(m, cap('Quarterfinal', m), '', bye_ok=True) }}{% endfor %}</div>{% endfor %}
         </div>
-        <div class="bkx-col" style="--c: 2"><div class="bkx-pair">
+        <div class="bkx-col"><div class="bkx-pair">
             {{ card(sf[0], cap('Semifinal', sf[0]), 'in', awaiting(qf[0]), awaiting(qf[1])) }}
-            {{ card(sf[1], cap('Semifinal', sf[1]), 'in', awaiting(qf[2]), awaiting(qf[3]), i=1) }}
+            {{ card(sf[1], cap('Semifinal', sf[1]), 'in', awaiting(qf[2]), awaiting(qf[3])) }}
         </div></div>
-        <div class="bkx-col" style="--c: 3">{{ card(nc, 'National Championship', 'in out fin', awaiting(sf[0], 'Semifinal 1 winner'), awaiting(sf[1], 'Semifinal 2 winner')) }}</div>
-        <div class="bkx-col" style="--c: 4">{{ champ_card() }}</div>
+        <div class="bkx-col">{{ card(nc, 'National Championship', 'in out fin', awaiting(sf[0], 'Semifinal 1 winner'), awaiting(sf[1], 'Semifinal 2 winner')) }}</div>
+        <div class="bkx-col">{{ champ_card() }}</div>
     </div>
 {% endif %}
 </section>
@@ -171,12 +156,12 @@
 {% endif %}
 <section class="bkx-ph" aria-label="The bracket, round by round">
     {% for label, games in rounds %}
-    <div class="bkx-rd" style="--c: {{ loop.index0 }}">
+    <div class="bkx-rd">
         <h2 class="bkx-rd-h">{{ label }}</h2>
         {% for m, caption, wt, wb, bo, nx in games %}
         {% set fin = ' fin' if m is sameas nc else '' %}
         <div class="bkx-rd-g">
-            {{ card(m, caption, fin, wt or 'To be decided', wb or 'To be decided', bo, loop.index0, vt) }}
+            {{ card(m, caption, fin, wt or 'To be decided', wb or 'To be decided', bo) }}
             {% if nx %}
               {% set tgt, trow, tcap = nx[:3] %}{% set alt = nx[3] if nx|length > 3 else None %}{% set opp = tgt.bottom if trow == 0 else tgt.top %}
               {% set wside = m.top if (m.top and m.top.is_winner) else (m.bottom if (m.bottom and m.bottom.is_winner) else None) %}

@@ -9463,15 +9463,9 @@ a.tfr-player:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
    Then the week's movers, the season river (landscape.rank_river), and the
    others receiving votes.
    ═══════════════════════════════════════════════════════════════════════════ */
-/* No entrance or page-switch animations here: the user removed them (2026-12-05). */
+/* No entrance or page-switch animations here or on the bracket (.bkx-page, which
+   shares this shell): the user removed them (rankings 2026-12-05, bracket 2026-12-08). */
 .rkp-page { position: relative; isolation: isolate; padding-bottom: 96px; --rkp-ease: cubic-bezier(.16, 1, .3, 1); }
-/* The bracket (.bkx-page, which shares the rkp- shell) keeps its own entrance. */
-.bkx-page { --rkp-rise: 10px; --rkp-pop: .92; }
-@keyframes rkp-rise { from { opacity: 0; transform: translateY(var(--rkp-rise)); } }
-@keyframes rkp-pop { from { opacity: 0; transform: scale(var(--rkp-pop)); } }
-@media (prefers-reduced-motion: reduce) { .bkx-page { --rkp-rise: 0px; --rkp-pop: 1; } }
-.bkx-page .rkp-mark { animation: rkp-pop .52s var(--rkp-ease) backwards; }
-html:active-view-transition .bkx-page .rkp-mark { animation: none; }
 .rkp-page::before {
     content: ''; position: absolute; inset: 0 0 auto; height: 800px; z-index: -1; pointer-events: none;
     background: radial-gradient(1000px 640px at 75% -8%, rgba(28,156,240,.12), transparent 60%);
@@ -9716,7 +9710,6 @@ html:active-view-transition .bkx-page .rkp-mark { animation: none; }
    whose committee ranks link back to the rankings rows. One layout for every
    season: the 12-team bracket (projected or played) and the four-team one.
    ═══════════════════════════════════════════════════════════════════════════ */
-@keyframes rkp-fade { from { opacity: 0; } }
 .bkx-yrs { max-width: 100%; }
 .rkp-chip.is-era { margin-left: 12px; }
 .bkx-src { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-bottom: 26px; padding: 16px 18px 16px 22px; }
@@ -9737,9 +9730,9 @@ html:active-view-transition .bkx-page .rkp-mark { animation: none; }
 .bkx-body.k4 { height: 340px; }
 .bkx-col { position: relative; display: flex; flex-direction: column; justify-content: space-around; min-width: 0; }
 .bkx-pair { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: space-around; }
-.bkx-pair::after { content: ''; position: absolute; right: -18px; top: 25%; bottom: 25%; width: 17px; border: 1.5px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0; animation: rkp-fade .4s ease-out backwards; animation-delay: calc(.34s + var(--c, 0) * 90ms); }
+.bkx-pair::after { content: ''; position: absolute; right: -18px; top: 25%; bottom: 25%; width: 17px; border: 1.5px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0; }
 .k4 .bkx-pair::after { right: -23px; width: 22px; }
-.bkx-card { position: relative; padding: 8px 10px 6px; border-radius: 14px; background: #0c0d10; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); animation: rkp-rise .46s var(--rkp-ease) backwards; animation-delay: calc(.12s + var(--c, 0) * 90ms + var(--i, 0) * 30ms); }
+.bkx-card { position: relative; padding: 8px 10px 6px; border-radius: 14px; background: #0c0d10; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
 .bkx-card.out::after { content: ''; position: absolute; right: -35px; top: 50%; width: 34px; border-top: 1.5px solid var(--line); }
 .bkx-card.in::before { content: ''; position: absolute; left: -17px; top: 50%; width: 16px; border-top: 1.5px solid var(--line); }
 .k4 .bkx-card.out::after { right: -45px; width: 44px; }
@@ -9763,7 +9756,7 @@ html:active-view-transition .bkx-page .rkp-mark { animation: none; }
 .bkx-slot.is-l .bkx-pts { font-weight: 700; color: #7b8288; }
 .bkx-dot { width: 22px; height: 22px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.18); }
 .bkx-tbd { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: #8f969c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bkx-champ { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 16px; border-radius: 18px; text-align: center; background: #0c0d10; box-shadow: inset 0 0 0 1px rgba(217,180,90,.42); animation: rkp-pop .52s var(--rkp-ease) backwards; animation-delay: .62s; }
+.bkx-champ { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 16px; border-radius: 18px; text-align: center; background: #0c0d10; box-shadow: inset 0 0 0 1px rgba(217,180,90,.42); }
 .bkx-champ-m { width: 58px; height: 74px; margin-bottom: 4px; }
 .bkx-champ-mk { width: 24px; height: 30px; margin-bottom: 2px; }
 .bkx-champ-lg { width: 64px; height: 64px; margin: 2px 0 4px; object-fit: contain; }
@@ -9792,8 +9785,7 @@ a.bkx-champ-t:hover { color: #bfe3fc; }
 .bkx-fb-row:target::before { opacity: 1; background: rgba(28,156,240,.14); }
 .bkx-fb-sd { font-family: var(--font-display); font-stretch: 78%; font-weight: 850; font-size: 20px; line-height: 1; text-align: right; color: #fff; font-variant-numeric: tabular-nums; }
 .bkx-fb-sd.is-out { color: #7b8288; }
-.bkx-fb-row img { width: 26px; height: 26px; object-fit: contain; transition: transform .26s var(--rkp-ease); }
-.bkx-fb-row:hover img { transform: scale(1.07); }
+.bkx-fb-row img { width: 26px; height: 26px; object-fit: contain; }
 .bkx-fb-tx { min-width: 0; }
 .bkx-fb-tn { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 14.5px; font-weight: 700; white-space: nowrap; }
 .bkx-fb-tn a { overflow: hidden; text-overflow: ellipsis; color: #fff; text-decoration: none; }
@@ -9807,8 +9799,6 @@ a.bkx-champ-t:hover { color: #bfe3fc; }
 .bkx-fb-note { margin: 10px 16px 6px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.5; color: #c4c8cc; background: rgba(217,180,90,.07); box-shadow: inset 0 0 0 1px rgba(217,180,90,.2); }
 @media (pointer: coarse) { .bkx-fb-rank { min-height: 44px; } }
 /* Arriving through a page change, the bracket morphs instead of building in. */
-html:active-view-transition .bkx-card, html:active-view-transition .bkx-champ, html:active-view-transition .bkx-pair::after { animation: none; }
-@media (prefers-reduced-motion: reduce) { .bkx-fb-row:hover img { transform: none; } }
 @media (max-width: 1100px) {
     /* Too narrow for five rounds side by side: the bracket scrolls in its box. */
     .bkx-desk { overflow-x: auto; padding-bottom: 8px; }
