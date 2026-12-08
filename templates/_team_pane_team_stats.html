@@ -219,7 +219,7 @@
     <section id="ts-disc" class="ts-section" aria-labelledby="ts-disc-h">
         <div class="ts-section-top">
             <h3 class="ts-h3" id="ts-disc-h">Discipline &amp; the spread</h3>
-            <span class="ts-section-note">{{ season }} · completed games{% if situational.box %} · {{ situational.box.n }} with a box score{% endif %}{% if situational.ats %} · {{ situational.ats.n }} with a closing line{% endif %}</span>
+            <span class="ts-section-note">{{ season }} · completed games{% if situational.box %} · {{ situational.box.n }} played{% endif %}{% if situational.ats %} · {{ situational.ats.n }} with a closing line{% endif %}</span>
         </div>
         <dl class="dark-card ts-strip">
             {% if situational.box %}{% set b = situational.box %}
@@ -237,9 +237,7 @@
             {% endif %}
         </dl>
         {% if not situational.box and has_games %}
-        <p class="ts-note">Turnovers, penalties and time of possession come from a stored box-score
-           table that ends at 2025, so there are no {{ season }} rows yet. Choose an earlier season
-           to see them.</p>
+        <p class="ts-note">Turnovers, penalties and time of possession for {{ season }} aren't in yet.</p>
         {% endif %}
     </section>
     {% endif %}

@@ -6881,15 +6881,11 @@ def _returning_breakdown(cursor, team, prior, season, limit=4):
 # ── Situational splits: discipline and the spread ───────────────────────────
 @cache.memoize(timeout=3600)
 def _team_situational(team_name, season):
-    """One season of a team's box-score discipline and its record against the
-    spread. Returns {'box': ... or None, 'ats': ... or None}.
+    """One season of a team's discipline (turnovers, penalties, possession)
+    and its record against the spread. Returns {'box': ... or None, 'ats': ... or None}.
 
-    Two caveats the page states rather than hides:
-      * game_boxstats.team does not match teams.name for a single program, so
-        the side of each row is read from games.home_team/away_team via
-        is_home — the join the leaderboard uses for the same reason.
-      * game_boxstats stops at 2025. The current season has no rows, so 'box'
-        comes back None and the page says why instead of showing zeroes.
+    Discipline comes from CFBD's season totals in team_season_stats, the same
+    source as the Turnovers leaderboard, so every season 2016 on has it.
     """
     out = {'box': None, 'ats': None}
     conn = get_db()
@@ -6897,36 +6893,27 @@ def _team_situational(team_name, season):
         cur = conn.cursor()
         try:
             cur.execute("""
-                SELECT count(*), sum(opp_tov - tov), avg(opp_tov - tov),
-                       avg(tov), avg(opp_tov), avg(pen), avg(pen_yds), avg(poss)
-                  FROM (
-                    SELECT bh.turnovers AS tov, ba.turnovers AS opp_tov,
-                           bh.penalties AS pen, bh.penalty_yards AS pen_yds,
-                           bh.poss_seconds AS poss
-                      FROM games g
-                      JOIN game_boxstats bh ON bh.game_id = g.id AND bh.is_home = 1
-                      JOIN game_boxstats ba ON ba.game_id = g.id AND ba.is_home = 0
-                     WHERE g.season = %s AND g.completed = 1 AND g.home_team = %s
-                    UNION ALL
-                    SELECT ba.turnovers, bh.turnovers,
-                           ba.penalties, ba.penalty_yards, ba.poss_seconds
-                      FROM games g
-                      JOIN game_boxstats bh ON bh.game_id = g.id AND bh.is_home = 1
-                      JOIN game_boxstats ba ON ba.game_id = g.id AND ba.is_home = 0
-                     WHERE g.season = %s AND g.completed = 1 AND g.away_team = %s
-                  ) bs""", (season, team_name, season, team_name))
-            r = cur.fetchone()
-            if r and r[0]:
-                poss = float(r[7]) if r[7] is not None else None
+                SELECT max(value) FILTER (WHERE stat = 'games'),
+                       max(value) FILTER (WHERE stat = 'turnovers'),
+                       max(value) FILTER (WHERE stat = 'turnoversOpponent'),
+                       max(value) FILTER (WHERE stat = 'penalties'),
+                       max(value) FILTER (WHERE stat = 'penaltyYards'),
+                       max(value) FILTER (WHERE stat = 'possessionTime')
+                  FROM team_season_stats WHERE season = %s AND team = %s""", (season, team_name))
+            gp, tov, take, pen, pen_yds, poss = cur.fetchone()
+            if gp:
+                per = lambda v, nd: round(v / gp, nd) if v is not None else None
+                mgn = take - tov if take is not None and tov is not None else None
+                top = poss / gp if poss else None
                 out['box'] = {
-                    'n': r[0],
-                    'tov_margin': int(r[1]) if r[1] is not None else None,
-                    'tov_margin_pg': round(float(r[2]), 2) if r[2] is not None else None,
-                    'giveaways_pg': round(float(r[3]), 2) if r[3] is not None else None,
-                    'takeaways_pg': round(float(r[4]), 2) if r[4] is not None else None,
-                    'pen_pg': round(float(r[5]), 1) if r[5] is not None else None,
-                    'pen_yds_pg': round(float(r[6]), 1) if r[6] is not None else None,
-                    'top': f'{int(poss) // 60}:{int(poss) % 60:02d}' if poss else None,
+                    'n': int(gp),
+                    'tov_margin': int(mgn) if mgn is not None else None,
+                    'tov_margin_pg': per(mgn, 2),
+                    'giveaways_pg': per(tov, 2),
+                    'takeaways_pg': per(take, 2),
+                    'pen_pg': per(pen, 1),
+                    'pen_yds_pg': per(pen_yds, 1),
+                    'top': f'{int(top) // 60}:{int(top) % 60:02d}' if top else None,
                 }
         except Exception:
             conn.rollback()
