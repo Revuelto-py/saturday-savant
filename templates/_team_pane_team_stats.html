@@ -198,7 +198,7 @@
                 {{ pct_row('Line yards / carry', team_adv.def_line_yards,    'def_line_yards') }}
                 {{ pct_row('2nd level yards',    team_adv.def_second_level_yards, 'def_second_level_yards') }}
                 {{ pct_row('Open field yards',   team_adv.def_open_field_yards,   'def_open_field_yards') }}
-                {{ group('Havoc &amp; field position') }}
+                {{ group('Havoc & field position') }}
                 {{ pct_row('Havoc rate',         havoc.total if havoc else none,  'def_havoc_total', 'pct') }}
                 {{ pct_row('Front 7 havoc',      havoc.front7 if havoc else none, 'def_havoc_front7', 'pct') }}
                 {{ pct_row('DB havoc',           havoc.db if havoc else none,     'def_havoc_db', 'pct') }}
@@ -221,21 +221,27 @@
             <h3 class="ts-h3" id="ts-disc-h">Discipline &amp; the spread</h3>
             <span class="ts-section-note">{{ season }} · completed games{% if situational.box %} · {{ situational.box.n }} played{% endif %}{% if situational.ats %} · {{ situational.ats.n }} with a closing line{% endif %}</span>
         </div>
-        <dl class="dark-card ts-strip">
+        {# Two subjects, two rows of one card: a single grid of nine wrapped
+           wherever it ran out of room and left one card alone on a row. #}
+        <div class="dark-card ts-strips">
             {% if situational.box %}{% set b = situational.box %}
+            <dl class="ts-strip ts-strip--disc">
             <div><dt>Turnover margin</dt><dd class="{{ 'is-pos' if b.tov_margin > 0 else ('is-neg' if b.tov_margin < 0 else '') }}">{{ signed(b.tov_margin, '%+d') }}</dd><p>{{ signed(b.tov_margin_pg, '%+.2f') }} per game</p></div>
             <div><dt>Giveaways</dt><dd>{{ b.giveaways_pg }}</dd><p>per game</p></div>
             <div><dt>Takeaways</dt><dd>{{ b.takeaways_pg }}</dd><p>per game</p></div>
             <div><dt>Penalties</dt><dd>{{ b.pen_pg }}</dd><p>{{ b.pen_yds_pg }} yards per game</p></div>
             <div><dt>Time of possession</dt><dd>{{ b.top or '—' }}</dd><p>per game</p></div>
+            </dl>
             {% endif %}
             {% if situational.ats %}{% set a = situational.ats %}
+            <dl class="ts-strip">
             <div><dt>ATS record</dt><dd>{{ a.w }}–{{ a.l }}{% if a.p %}–{{ a.p }}{% endif %}</dd><p>{% if a.p %}{{ a.p }} push{{ '' if a.p == 1 else 'es' }}{% else %}no pushes{% endif %}</p></div>
             <div><dt>Cover rate</dt><dd>{{ ('%.1f'|format(a.pct)) ~ '%' if a.pct is not none else '—' }}</dd><p>of decided games</p></div>
             <div><dt>Cover margin</dt><dd class="{{ 'is-pos' if a.cover_margin > 0 else ('is-neg' if a.cover_margin < 0 else '') }}">{{ signed(a.cover_margin) }}</dd><p>points vs the number</p></div>
             <div><dt>Over / Under</dt><dd>{{ a.over }} / {{ a.under }}</dd><p>games with a total</p></div>
+            </dl>
             {% endif %}
-        </dl>
+        </div>
         {% if not situational.box and has_games %}
         <p class="ts-note">Turnovers, penalties and time of possession for {{ season }} aren't in yet.</p>
         {% endif %}
