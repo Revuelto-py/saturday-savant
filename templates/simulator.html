@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Season Simulator: {{ season }} Playoff Odds · Saturday Savant{% endblock %}
-{% block og_description %}Every FBS team's odds of reaching its conference title game, the College Football Playoff and the national title, from {{ '{:,}'.format(sim.n) if sim else 'thousands of' }} simulations of the rest of the {{ season }} season.{% endblock %}
+{% block og_description %}{% if sim and sim.exact %}Every {{ season }} Playoff team's odds of reaching each round and winning the national title, with every way the committee's bracket can finish weighed by the Savant Forecast.{% else %}Every FBS team's odds of reaching its conference title game, the College Football Playoff and the national title, from {{ '{:,}'.format(sim.n) if sim else 'thousands of' }} simulations of the rest of the {{ season }} season.{% endif %}{% endblock %}
 
 {% macro pct(p) -%}
 {%- if p >= 0.995 %}&gt;99%{% elif p <= 0 %}—{% elif p < 0.005 %}&lt;1%{% else %}{{ (p * 100)|round|int }}%{% endif -%}
@@ -27,7 +27,7 @@
 <header class="sim-head">
     <h1 class="sim-h1">{{ 'Who wins the Playoff' if sim and sim.set else 'Who makes the Playoff' }}</h1>
     {% if sim and sim.set %}
-    <p class="sim-lede">The committee set the {{ season }} field on selection day. Its <a href="/bracket?season={{ season }}">bracket</a> played out {{ '{:,}'.format(sim.n) }} times, every game decided by the Savant Rating gap, first-round games at the higher seed.</p>
+    <p class="sim-lede">The committee set the {{ season }} field on selection day. Every way its <a href="/bracket?season={{ season }}">bracket</a> can still finish is weighed exactly, each game by its <a href="/savant-forecast">Savant Forecast</a>, and results lock in as they happen.</p>
     {% if ran %}<p class="sim-when">Updated {{ ran }}, after the committee set the bracket.</p>{% endif %}
     {% elif sim %}
     <p class="sim-lede">The rest of the {{ season }} season played out {{ '{:,}'.format(sim.n) }} times, every remaining game decided by its <a href="/savant-forecast">Savant Forecast</a>. <b>{{ locks }} teams</b> make the field in at least 95% of those seasons. <b>{{ bubble }} more</b> are fighting over what is left.</p>
@@ -61,7 +61,8 @@
     <div class="sim-odds-head">
         <div>
             <h2 class="sim-h2" id="sim-odds-h">Every team, stage by stage</h2>
-            <p class="sim-sec-n">Share of the {{ '{:,}'.format(sim.n) }} seasons in which each team reaches each stage, ordered by playoff odds. The line marks where the twelve spots run out.</p>
+            {% if sim.exact %}<p class="sim-sec-n">Each team's chance of reaching each stage, ordered by title odds. The line marks the end of the field.</p>
+            {% else %}<p class="sim-sec-n">Share of the {{ '{:,}'.format(sim.n) }} seasons in which each team reaches each stage, ordered by playoff odds. The line marks where the twelve spots run out.</p>{% endif %}
         </div>
         <div class="sim-search">
             <label for="sim-q" class="sr-only">Find a team</label>
@@ -111,7 +112,8 @@
     </div>
 </section>
 
-<p class="sim-foot">How it works: completed results are fixed, and every remaining game through selection day is decided by its Savant Forecast win probability. Conference title games pair the top two teams by conference record. Selection and seeding follow the committee&#39;s 2026 protocol: the ACC, Big Ten, Big 12 and SEC champions and the highest-ranked team from the American, C-USA, MAC, Mountain West, Pac-12 and Sun Belt get automatic bids, Notre Dame is in if ranked in the top 12, the next highest-ranked teams fill the field, the top four ranked teams get the byes, and an automatic qualifier ranked outside the top 12 is seeded last. The committee&#39;s ranking itself is a stand-in: <a href="/savant-rating">Savant Rating</a>, plus 3.5 points per game over .500, plus half the strength of schedule, with head-to-head results deciding between near-equal teams. Playoff games use the Savant Rating gap, with home field for the higher seed in the on-campus first round. For the field as the rankings stand today, see the <a href="/bracket">playoff bracket</a>.</p>
+{% if sim.exact %}<p class="sim-foot">How it works: the committee&#39;s twelve teams in its seeds, the first round on the higher seed&#39;s campus, the rest at neutral sites, no reseeding. A twelve-team bracket is small enough to weigh every outcome exactly instead of sampling it. Each pair of teams can meet in only one round, and their chance in it is the real result once played, the game&#39;s own <a href="/savant-forecast">Savant Forecast</a> once it is scheduled, and before that the same model&#39;s number for the two teams at a neutral site. Updated within minutes of every Playoff result.</p>
+{% else %}<p class="sim-foot">How it works: completed results are fixed, and every remaining game through selection day is decided by its Savant Forecast win probability. Conference title games are the real pairings once they are set; until then the top two teams by conference record meet, a tie broken head-to-head. Selection and seeding follow the committee&#39;s 2026 protocol: the ACC, Big Ten, Big 12 and SEC champions and the highest-ranked team from the American, C-USA, MAC, Mountain West, Pac-12 and Sun Belt get automatic bids, Notre Dame is in if ranked in the top 12, the next highest-ranked teams fill the field, the top four ranked teams get the byes, and an automatic qualifier ranked outside the top 12 is seeded last. {% if sim.anchored %}The committee&#39;s ranking starts from its latest release, and every simulated win or loss since moves a team 3.5 points on a scale of <a href="/savant-rating">Savant Rating</a>, plus 3.5 points per game over .500, plus half the strength of schedule, with head-to-head results deciding between near-equal teams.{% else %}The committee&#39;s ranking itself is a stand-in: <a href="/savant-rating">Savant Rating</a>, plus 3.5 points per game over .500, plus half the strength of schedule, with head-to-head results deciding between near-equal teams.{% endif %} Playoff games use the Savant Rating gap, with home field for the higher seed in the on-campus first round. For the field as the rankings stand today, see the <a href="/bracket">playoff bracket</a>.</p>{% endif %}
 {% endif %}
 </div>
 {% endblock %}

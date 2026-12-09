@@ -227,6 +227,34 @@ def main_():
                 nf += 1
         conn.commit()
         print(f"predicted {n} FBS-vs-FBS + {nf} FBS-vs-FCS upcoming {season} games", flush=True)
+
+        # ── pass 3: every pairing the set Playoff bracket can still produce ──
+        # The simulator's title odds need a number for matchups that are not
+        # scheduled yet (who meets Georgia in the Peach Bowl). Same model, same
+        # state as the games above: neutral site, postseason, rest even. Each
+        # pair is scored both ways round and averaged, so the order the two
+        # teams are listed in cannot move it.
+        cur.execute('SELECT team FROM cfp_seeds WHERE season = %s ORDER BY seed', (season,))
+        field = [r[0] for r in cur.fetchall()]
+        if len(field) == 12 and all(t in fbs_now for t in field):
+            cur.execute("""SELECT MIN(week) FROM games WHERE season = %s
+                             AND notes ILIKE 'College Football Playoff%%'""", (season,))
+            wk = cur.fetchone()[0] or 1
+            for t in field:
+                carry(t)
+            pairs = {}
+            for i, a in enumerate(field):
+                for b in field[i + 1:]:
+                    p_ab = _predict(model, _feature_vector(
+                        season, wk, 1, 1.0, a, b, elo, stats, refs['sp'], refs['savant'],
+                        refs['recruit'], refs['transfer'], refs['retprod'], 7.0, 7.0))[0]
+                    p_ba = _predict(model, _feature_vector(
+                        season, wk, 1, 1.0, b, a, elo, stats, refs['sp'], refs['savant'],
+                        refs['recruit'], refs['transfer'], refs['retprod'], 7.0, 7.0))[0]
+                    pairs[f'{a}|{b}'] = round((p_ab + 1 - p_ba) / 2, 4)
+            main._pool_store_put(f'cfp_pairs:{season}', season,
+                                 dict(teams=field, p=pairs, model=model['version']))
+            print(f"scored all {len(pairs)} Playoff pairings for {season}", flush=True)
     finally:
         main.release_db(conn)
 

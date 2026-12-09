@@ -274,13 +274,17 @@ def main():
                 games_api = cfbd.GamesApi(api)
                 # CFBD's origin restarts behind Cloudflare, which answers 5xx
                 # while it does. Unretried, that single response ended the run.
+                # season_type 'both': CFBD's default is the regular season
+                # only, so bowl and Playoff finals, kickoff times and sides
+                # waited for the weekly chain (the title odds on /simulator
+                # move with every Playoff result).
                 try:
                     if WEEK:
                         games = call_with_retry('games', games_api.get_games,
-                                                SEASON, week=WEEK)
+                                                SEASON, week=WEEK, season_type='both')
                     else:
                         games = call_with_retry('games', games_api.get_games,
-                                                SEASON)
+                                                SEASON, season_type='both')
                 except UpstreamUnavailable as exc:
                     # Not a failure worth waking anyone for: this is an
                     # UPDATE-only job whose worst case is a no-op, and the next

@@ -1,4 +1,5 @@
 """The one Render cron job since 2026-12, every 10 minutes: scores, then stats,
+then (December and January) the Playoff title odds when a result has landed,
 then on Sunday the weekly chain. Render command: `python3 pipeline/cron_tick.py`.
 
 Render bills every cron job a $1 monthly minimum however little it runs, and
@@ -47,6 +48,11 @@ if __name__ == '__main__':
     # keeps a stuck refresh from holding up the next scores pass; its marker
     # only advances on a write, so the next run simply tries again.
     rc = run([py, 'pipeline/refresh_stats.py'], timeout=600) or rc
+    # December and January: /simulator's title odds follow each Playoff result
+    # instead of waiting for Sunday. It answers "anything new?" from two small
+    # queries before loading the app, so a quiet tick costs about a second.
+    if STARTED.month in (12, 1):
+        rc = run([py, 'pipeline/simulate_season.py', '--if-stale'], timeout=300) or rc
     if is_weekly_slot(STARTED):
         # No timeout, as when it was its own job: Render ends a run at 12 hours.
         rc = run(['bash', 'run_weekly.sh']) or rc
