@@ -374,6 +374,7 @@ def simulate(data, n=10000, seed=20261010):
 
     count = {k: [0] * nT for k in STAGES}
     seed_sum, win_sum = [0] * nT, [0] * nT
+    seed_hist = [[0] * FIELD for _ in range(nT)]
 
     def bracket(f):
         r1 = {bye: host(f[h - 1], f[v - 1]) for h, v, bye in FIRST_ROUND}
@@ -381,7 +382,7 @@ def simulate(data, n=10000, seed=20261010):
         f1, f2 = play(q[0], q[1]), play(q[2], q[3])
         title = play(f1, f2)
         for s, t in enumerate(f, start=1):
-            count['cfp'][t] += 1; seed_sum[t] += s
+            count['cfp'][t] += 1; seed_sum[t] += s; seed_hist[t][s - 1] += 1
             if s <= 4: count['bye'][t] += 1; count['qf'][t] += 1
         for t in r1.values(): count['qf'][t] += 1
         for t in q: count['semi'][t] += 1
@@ -477,6 +478,8 @@ def simulate(data, n=10000, seed=20261010):
                    proj_wins=round(win_sum[i] / n, 2),
                    mean_seed=round(seed_sum[i] / count['cfp'][i], 2) if count['cfp'][i] else None)
         row.update({k: round(count[k][i] / n, 4) for k in STAGES})
+        if count['cfp'][i]:
+            row['seeds'] = [round(c / n, 4) for c in seed_hist[i]]   # chance of each seed, 1-12
         out.append(row)
     out.sort(key=lambda r: (-r['cfp'], -r['title'], r['team']))
     return dict(n=n, teams=out, set=False, anchored=bool(committee))
@@ -496,6 +499,9 @@ if __name__ == '__main__':
     assert abs(sum(x['qf'] for x in r['teams']) - 8) < 1e-6
     assert abs(sum(x['cfp'] for x in r['teams'] if x['conf'] in GROUP_OF_SIX) - 1) < 0.2
     assert by['TSEC0']['cfp'] > by['TSEC5']['cfp']
+    for s in range(FIELD):
+        assert abs(sum(x['seeds'][s] for x in r['teams'] if 'seeds' in x) - 1) < 1e-6
+    assert all(abs(sum(x['seeds']) - x['cfp']) < 1e-6 for x in r['teams'] if 'seeds' in x)
 
     # A scheduled title game: only its two teams can win the conference.
     sec4, sec5 = idx['TSEC4'], idx['TSEC5']
