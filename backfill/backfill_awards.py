@@ -75,9 +75,9 @@ CONF_PATTERNS = [
 # Standings-decided champions for seasons a conference held no title game.
 CURATED_CONF_CHAMPS = [
     (2016, 'Big 12', 'Oklahoma'),                 # round-robin, no CCG until 2017
-    (2016, 'Sun Belt', 'Appalachian State'),      # co-champions; CCG began 2018
+    (2016, 'Sun Belt', 'App State'),              # co-champions; CCG began 2018
     (2016, 'Sun Belt', 'Arkansas State'),
-    (2017, 'Sun Belt', 'Appalachian State'),      # co-champions
+    (2017, 'Sun Belt', 'App State'),              # co-champions
     (2017, 'Sun Belt', 'Troy'),
     (2020, 'Sun Belt', 'Coastal Carolina'),       # CCG cancelled (COVID); co-champions
     (2020, 'Sun Belt', 'Louisiana'),

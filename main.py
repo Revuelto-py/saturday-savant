@@ -7290,12 +7290,17 @@ def team(team_ref):
         rank_poll = team_rank_poll(cursor, season)
         team_rank = ap_rankings.get(team_name)
 
-        # Championships won in the viewed season (national title first)
+        # Championships won in the viewed season. The awards table is a one-off
+        # 2016-2025 backfill, so a title won since then is read off the games:
+        # the national title here, the conference title from the standings below.
         cursor.execute('''
             SELECT award FROM awards
             WHERE team = %s AND season = %s AND kind = 'team'
-            ORDER BY (award = 'National Champions') DESC, award
-        ''', (team_name, season))
+            UNION
+            SELECT 'National Champions' FROM games
+            WHERE season = %s AND completed = 1 AND notes ILIKE '%%national championship%%'
+              AND CASE WHEN home_points > away_points THEN home_team ELSE away_team END = %s
+        ''', (team_name, season, season, team_name))
         team_awards = [r[0] for r in cursor.fetchall()]
 
         # FCS teams live in the teams table only so their logo/name can render
@@ -7428,6 +7433,11 @@ def team(team_ref):
             team_info[1])                       # fall back to current conference
         standings = _all_standings.get(team_season_conf, [])
         team_conf_record = next((r for r in standings if r['name'] == team_name), None)
+        if team_conf_record and team_conf_record['is_champion']:
+            # Same label the awards backfill uses ('MAC', not 'Mid-American')
+            team_awards.append(('MAC' if team_season_conf == 'Mid-American' else team_season_conf)
+                               + ' Champions')
+        team_awards = sorted(set(team_awards), key=lambda a: (a != 'National Champions', a))
 
         # One query for the whole rivalries table instead of one per
         # schedule row (N+1 fix)
