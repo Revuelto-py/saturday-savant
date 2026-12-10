@@ -401,7 +401,7 @@
         {% endif %}
         {% if (is_receiver or is_rb) and stats.get('receiving') %}{% set p = stats.get('receiving', {}) %}
             {% set ypr = p.get('YPR') if p.get('YPR') is not none else p.get('AVG') %}
-            {{ table('Receiving', [('Rec', num(p.get('REC')), ''), ('Yds', num(p.get('YDS')), 'lead'), ('Avg', num(ypr), ''), ('TD', num(p.get('TD')), 'td' if p.get('TD') else ''), ('Long', num(p.get('LONG')), '')]) }}
+            {{ table('Receiving', ([('Tgt', num(p.get('TGT')), '')] if p.get('TGT') is not none else []) + [('Rec', num(p.get('REC')), ''), ('Yds', num(p.get('YDS')), 'lead'), ('Avg', num(ypr), ''), ('TD', num(p.get('TD')), 'td' if p.get('TD') else ''), ('Long', num(p.get('LONG')), '')]) }}
         {% endif %}
         {% if is_defense and stats.get('defensive') %}{% set p = stats.get('defensive', {}) %}
             {{ table('Defense', [('Tot', num(p.get('TOT')), 'lead'), ('Solo', num(p.get('SOLO')), ''), ('TFL', num(p.get('TFL')), ''), ('Sacks', num(p.get('SACKS')), ''), ('PD', num(p.get('PD')), '')]) }}
@@ -536,11 +536,13 @@
     {# Phone: each game is a row of four key figures that opens to the rest of
        its line. The four are the position's; a position without them takes
        the first four columns kept. #}
-    {% set mkeys = {'qb': ['Yds','TD','INT','Rtg'], 'rb': ['Car','Yds','TD','Rec'], 'rec': ['Rec','Yds','TD','Long'],
+    {% set mkeys = {'qb': ['Yds','TD','INT','Rtg'], 'rb': ['Car','Yds','TD','Rec'], 'rec': ['Tgt','Rec','Yds','TD','Long'],
                     'dl': ['Tot','Sack','TFL','PD'], 'db': ['Tot','INT','PD','TFL'], 'k': ['FGM','FGA','Long','Pts'], 'p': ['No','Avg','Long','In20'],
                     'ol': ['Sacks','Hurries','TFL','Rush yds']}
                    ['ol' if is_ol else 'qb' if is_qb else 'rb' if is_rb else 'rec' if is_receiver else 'dl' if is_def_dl else 'db' if is_def_db else 'k' if is_kicker else 'p' if is_punter else 'qb'] %}
-    {% set mcols = kept.cols | selectattr(0, 'in', mkeys) | list %}
+    {# Receivers list five keys: Tgt leads when the season has play-by-play,
+       Long fills the fourth slot when it doesn't. #}
+    {% set mcols = (kept.cols | selectattr(0, 'in', mkeys) | list)[:4] %}
     {% if not mcols %}{% set mcols = kept.cols[:4] %}{% endif %}
     {% set rest = kept.cols | reject('in', mcols) | list %}
     <div class="pp-mlog" style="--n:{{ mcols | length }}">

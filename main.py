@@ -1763,6 +1763,7 @@ PLAYER_GLOSSARY = {
     'Passer rating': 'The NCAA passer efficiency formula, built from completion rate, yards, touchdowns and interceptions per attempt.',
     'Yards / carry': 'Rushing yards divided by carries.',
     'Yards / reception': 'Receiving yards divided by receptions.',
+    'Targets': 'Passes thrown to this player, counted from the play-by-play (2025 on). Interceptions and a few incompletions name no receiver, so the count reads slightly low.',
     'Usage rate': 'Share of the team’s offensive plays that end with this player, split by play type and down. Standard downs are 1st down, 2nd and 7 or fewer, and 3rd or 4th and 4 or fewer; everything else is a passing down.',
     'Success rate': 'Share of plays that count as successful: 50% of the yards needed on 1st down, 70% on 2nd, and all of them on 3rd or 4th. Measures consistency.',
     'Line yards': 'Rushing yards credited to the offensive line, roughly the first 5 yards of each carry.',
@@ -1803,7 +1804,7 @@ _LINE_GLOSSARY = ['Line stats', 'Percentile', 'FBS rank', 'Sack rate allowed', '
                   'Rush success rate', 'Rush EPA / play', 'Runs by direction']
 
 
-def _player_glossary(percentile_rows, is_qb, has_usage, has_transfer, has_awards, is_line=False):
+def _player_glossary(percentile_rows, is_qb, has_usage, has_transfer, has_awards, is_line=False, has_targets=False):
     if is_line:
         terms = _LINE_GLOSSARY + [t for f, t in ((has_transfer, 'Transfer'), (has_awards, 'Awards')) if f]
         return [(t, PLAYER_GLOSSARY[t]) for t in terms]
@@ -1812,10 +1813,44 @@ def _player_glossary(percentile_rows, is_qb, has_usage, has_transfer, has_awards
         t = _GLOSS_FOR_LABEL.get(r['label'])
         if t and t not in terms:
             terms.append(t)
-    for flag, t in ((is_qb, 'Passer rating'), (has_usage, 'Usage rate'), (has_transfer, 'Transfer'), (has_awards, 'Awards')):
+    for flag, t in ((has_targets, 'Targets'), (is_qb, 'Passer rating'), (has_usage, 'Usage rate'), (has_transfer, 'Transfer'), (has_awards, 'Awards')):
         if flag and t not in terms:
             terms.append(t)
     return [(t, PLAYER_GLOSSARY[t]) for t in terms]
+
+
+def _player_targets(player_id, season, log_game_ids):
+    """Targets from passing_plays: per log game (keyed by the log's own
+    game_id) and the season total, which matches the receiving leaderboard's
+    TGT. A log game with no play rows is left out, so it reads blank, not 0;
+    the total is None when the season has no play rows for him at all.
+
+    One query: the season's targets (idx season,target_id) OR'd with every
+    log game (idx game_id), so a game he wasn't thrown to still counts as 0.
+    """
+    ids = {}
+    for gid in log_game_ids:
+        try:
+            ids[int(gid)] = gid
+        except (TypeError, ValueError):
+            pass
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT game_id, count(*) FILTER (WHERE target_id = %(pid)s)
+              FROM passing_plays
+             WHERE game_id = ANY(%(gids)s) OR (season = %(s)s AND target_id = %(pid)s)
+             GROUP BY game_id
+        """, {'pid': int(player_id), 'gids': list(ids), 's': season})
+        rows = cur.fetchall()
+    except Exception:
+        conn.rollback()
+        rows = []
+    finally:
+        release_db(conn)
+    games = {ids[gid]: n for gid, n in rows if gid in ids}
+    return {'games': games, 'total': sum(n for _g, n in rows) if rows else None}
 
 
 def _last_game(game_log):
@@ -1845,7 +1880,7 @@ _LG_STATS = {
             ('TD', 'passingTouchdowns', 'td'), ('INT', 'interceptions', 'int'), ('Rating', 'QBRating', '')],
     'rb':  [('Rush yds', 'rushingYards', 'lead'), ('Carries', 'rushingAttempts', ''),
             ('YPC', 'yardsPerRushAttempt', ''), ('TD', 'rushingTouchdowns', 'td'), ('Rec yds', 'receivingYards', '')],
-    'rec': [('Rec yds', 'receivingYards', 'lead'), ('Rec', 'receptions', ''), ('Avg', 'yardsPerReception', ''),
+    'rec': [('Rec yds', 'receivingYards', 'lead'), ('Rec', 'receptions', ''), ('Tgt', 'receivingTargets', ''), ('Avg', 'yardsPerReception', ''),
             ('TD', 'receivingTouchdowns', 'td'), ('Long', 'longReception', '')],
     'dl':  [('Tackles', 'totalTackles', 'lead'), ('Sacks', 'sacks', ''), ('TFL', 'tacklesForLoss', ''),
             ('PD', 'passesDefended', ''), ('FF', 'forcedFumbles', '')],
@@ -11406,6 +11441,19 @@ def _player_detail_cached(player_id, season):
             game_log = line['log']
             games_played = line['unit'].get('games') or games_played
 
+    # Targets come from the play-by-play, never the stored log: CFBD's box
+    # score has no targets and ESPN's per-game feed reports receivingTargets
+    # as 0 in every game. A log game the play-by-play covers gets its count
+    # (0 when he wasn't thrown to); one it lacks stays blank, so pre-2025
+    # seasons (no play rows) show no column rather than a row of zeros.
+    if not line and game_log:
+        _tgt = _player_targets(player_id, season, [g.get('game_id') for g in game_log])
+        game_log = [{**g, 'stats': {**(g.get('stats') or {}),
+                                    'receivingTargets': _tgt['games'].get(g.get('game_id'))}}
+                    for g in game_log]
+        if _tgt['total'] is not None and 'receiving' in stats:
+            stats['receiving']['TGT'] = _tgt['total']
+
     # The phone game log prints opponents by abbreviation; the lookup above
     # only covered the player's own teams.
     _opps = sorted({g.get('opponent') for g in game_log if g.get('opponent')} - set(team_abbrevs))
@@ -11427,7 +11475,8 @@ def _player_detail_cached(player_id, season):
         if last_game else None)
     glossary = _player_glossary(percentile_rows, (player.get('position') or '').upper() == 'QB',
                                 bool(usage) and (player.get('position') or '').upper() != 'QB',
-                                len(transfer_path) > 1, bool(player_awards), is_line=bool(line))
+                                len(transfer_path) > 1, bool(player_awards), is_line=bool(line),
+                                has_targets=stats.get('receiving', {}).get('TGT') is not None)
 
     return render_template('player.html',
         last_game=last_game, lgc=lg_panel, glossary=glossary, transfer_path=transfer_path,
