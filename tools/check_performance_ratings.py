@@ -8,7 +8,7 @@ ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if ROOT not in _sys.path:
     _sys.path.insert(0, ROOT)
 
-from lib.performance import (parse_scoring_play, interception_passer, name_key,
+from lib.performance import (parse_scoring_play, interception_passer, name_key, same_person, player_key,
                              minutes_left, moment_weight, raw_points, to_rating, QUALIFIES)
 
 # ── scoring-play text, both ESPN formats ─────────────────────────────────────
@@ -17,12 +17,23 @@ assert parse_scoring_play('B. Pribula pass to X. Brown for 45 yds, for a TD (W. 
 assert parse_scoring_play('J. Denman run for 2 yds, for a TD (K. Lemmermann KICK)') == \
     {'kind': 'run', 'scorer': 'J. Denman', 'passer': None, 'yards': 2}
 assert parse_scoring_play('X. Brown run for 1 yd, for a TD (W. Bettridge KICK)')['yards'] == 1
+# some games drop the comma before "for a TD"
+assert parse_scoring_play('D. Hill run for 4 yds for a TD (C. Talty KICK)')['scorer'] == 'D. Hill'
+assert parse_scoring_play('M. Griffis pass to J. Melvin for 1 yd for a TD (N. Perez KICK)')['passer'] == 'M. Griffis'
 assert parse_scoring_play('Kayden Dixon-Wyatt 9 Yd pass from Jayden Maiava (Caden Chittenden Kick)') == \
     {'kind': 'pass', 'scorer': 'Kayden Dixon-Wyatt', 'passer': 'Jayden Maiava', 'yards': 9}
 assert parse_scoring_play('Jayden Maiava 1 Yd Run (Caden Chittenden Kick)') == \
     {'kind': 'run', 'scorer': 'Jayden Maiava', 'passer': None, 'yards': 1}
 assert parse_scoring_play('Austin Carlisle 1 Yd Run (Abram Murray PAT blocked)')['scorer'] == 'Austin Carlisle'
-for not_offense in ('A. Burrell 20 yd FG GOOD', 'Trajan Sinatra 22 Yd Field Goal  ',
+assert parse_scoring_play('G. Davidson run for 75 yds for a touchdown')['yards'] == 75
+assert parse_scoring_play("T. Fa'avae pass to B. Karhu, for a TD (G. Glasgow KICK)") == \
+    {'kind': 'pass', 'scorer': 'B. Karhu', 'passer': "T. Fa'avae", 'yards': 0}
+for not_offense in ('A. Burrell 20 yd FG GOOD',
+                    # fumbles and laterals: whoever "scored" is not a clean runner/receiver
+                    'T. McLeish run for -10 yds, T. McLeish fumbled, recovered by Z. Moultrie-Goddard, Z. Moultrie-Goddard returned for a TD',
+                    'Jar. Curtis run for 1 yd, Jar. Curtis fumbled, recovered by Jar. Curtis, Jar. Curtis returned for a TD (B. Taylor KICK)',
+                    'T. Hughes pass, lat. to E. Richardson for 4 yds, lat. to S. Harris for 8 yds, for a TD (E. Sandvik KICK)',
+                    'D. Coleman pass to B. Burton for 3 yds, B. Burton fumbled, forced by C. McKenzie, recovered by C. McKenzie, C. McKenzie run for 5 yds, for a TD', 'Trajan Sinatra 22 Yd Field Goal  ',
                     'B. Allen pass intercepted, D. Saunders return  for 35 yds, for a TD (J. Echeverria Lozano KICK)',
                     'Team Safety'):
     assert parse_scoring_play(not_offense) is None, not_offense
@@ -32,12 +43,21 @@ assert interception_passer('Wilton Speight pass intercepted Ronnie Harrison retu
 assert interception_passer('Jerod Evans run for 4 yds to the NDame 38') is None
 
 # ── names: initials, suffixes, jersey numbers, hyphens ──────────────────────
-assert name_key('C. Kimmons IV') == name_key('Cameron Kimmons') == ('c', 'kimmons')
+assert name_key('C. Kimmons IV') == ('c', 'kimmons') and name_key('Cameron Kimmons') == ('cameron', 'kimmons')
 assert name_key('#9 W.Shields') == ('w', 'shields')
 assert name_key('D. Murray Jr.') == ('d', 'murray')
 assert name_key('C.J. Smith') == ('c', 'smith')
-assert name_key('K. Dixon-Wyatt') == name_key('Kayden Dixon-Wyatt') == ('k', 'dixonwyatt')
+assert name_key('K. Dixon-Wyatt') == ('k', 'dixonwyatt')
 assert name_key('J. Echeverria Lozano') == ('j', 'echeverrialozano')
+# ESPN separates teammates with a longer first-name prefix ("Car. Cheeks" vs "Cash Cheeks")
+assert name_key('Car. Cheeks') == ('car', 'cheeks')
+assert player_key('Carver', 'Cheeks') == ('carver', 'cheeks') and player_key('C.J.', 'Smith') == ('cj', 'smith')
+assert same_person(name_key('C. Kimmons IV'), player_key('Cameron', 'Kimmons IV'))
+assert same_person(name_key('Car. Cheeks'), player_key('Carver', 'Cheeks'))
+assert not same_person(name_key('Car. Cheeks'), player_key('Cash', 'Cheeks'))
+assert same_person(name_key('C.J. Smith'), player_key('C.J.', 'Smith'))
+assert same_person(name_key('CJ Smith'), player_key('C.J.', 'Smith'))
+assert not same_person(name_key('Cameron Kimmons'), player_key('Cam', 'Kimmons'))
 
 # ── clock ────────────────────────────────────────────────────────────────────
 assert minutes_left(4, '8:00') == 8.0
@@ -79,5 +99,151 @@ for pos in ('QB', 'RB', 'WR', 'TE'):
 assert QUALIFIES['QB']({'passingAttempts': 10}) and not QUALIFIES['QB']({'passingAttempts': 9})
 assert QUALIFIES['RB']({'rushingAttempts': 4, 'receptions': 2}) and not QUALIFIES['RB']({'rushingAttempts': 5})
 assert QUALIFIES['WR']({'receptions': 1}) and not QUALIFIES['TE']({'receptions': 0})
+
+# ── attribution: which player each TD / INT belongs to, and its moment ──────
+from lib.performance import attribute, dedupe, box_stats
+
+
+def summary(scoring=(), plays=(), final=None):
+    """scoring rows: (text, period, clock, away, home[, ESPN team id]).
+    final: (away, home) on the header; defaults to the last row's score."""
+    rows = [r if len(r) == 6 else r + (None,) for r in scoring]
+    fa, fh = final or ((rows[-1][3], rows[-1][4]) if rows else (0, 0))
+    return {'header': {'competitions': [{'competitors': [{'homeAway': 'home', 'id': '1', 'score': str(fh)},
+                                                         {'homeAway': 'away', 'id': '2', 'score': str(fa)}]}]},
+            'scoringPlays': [dict({'text': t, 'period': {'number': p}, 'clock': {'displayValue': c},
+                                   'awayScore': aw, 'homeScore': hm}, **({'team': {'id': tid}} if tid else {}))
+                             for t, p, c, aw, hm, tid in rows],
+            'drives': {'previous': [{'plays': list(plays)}]}}
+
+
+def pl(pid, team, first, last, **stats):
+    return {'pid': pid, 'team': team, 'key': player_key(first, last), 'stats': stats}
+
+
+TD = 'Z. Zed run for 1 yd, for a TD (K KICK)'   # a scorer nobody here is
+FG = 'A. Kicker 30 yd FG GOOD'
+# away 20, home 17 after three quarters, every step a clean score
+TO_20_17 = [(TD, 1, '10:00', 7, 0), (TD, 1, '5:00', 7, 7), (TD, 2, '10:00', 14, 7), (TD, 2, '5:00', 14, 14),
+            (FG, 3, '10:00', 17, 14), (FG, 3, '8:00', 17, 17), (FG, 3, '5:00', 20, 17)]
+GW = ('J. Smith pass to T. Jones for 20 yds, for a TD (K. Kicker KICK)', 4, '2:00', 20, 24)
+QB_WR = [pl(1, 'Home U', 'Jake', 'Smith', passingTouchdowns=1, passingAttempts=30),
+         pl(2, 'Home U', 'Tom', 'Jones', receivingTouchdowns=1)]
+
+# A 4th-quarter go-ahead TD pass that holds up: QB and receiver both get 2.0
+# and the Game-winner tag.
+out = attribute(summary(TO_20_17 + [GW]), QB_WR, 'Home U')
+assert out[1]['td_m'] == {'pass': [2.0]} and out[1]['tag'] == 'Game-winner', out
+assert out[2]['td_m'] == {'rec': [2.0]} and out[2]['tag'] == 'Game-winner', out
+
+# A listed scoring play that changes nothing (a fumble the feed filed as a
+# score) is skipped, and the game still reconciles.
+NOOP = ('T. Hines run for 7 yds, T. Hines fumbled, recovered by K. Kostus', 4, '1:00', 20, 24)
+assert attribute(summary(TO_20_17 + [GW, NOOP]), QB_WR, 'Home U')[1]['td_m'] == {'pass': [2.0]}
+
+# The feed's scores don't add up (a 16-point "safety"): every TD in that game
+# is neutral and untagged rather than weighted off a wrong score.
+BAD = [(TD, 1, '10:00', 7, 0), ('J. Mandal sacked for a SAFETY', 2, '7:14', 7, 16), (TD, 2, '5:00', 7, 7)]
+out = attribute(summary(BAD + [(FG, 3, '5:00', 20, 17), GW]), QB_WR, 'Home U')
+assert out[1]['td_m'] == {'pass': [1.0]} and out[1]['tag'] is None, out
+# The last listed score isn't the final (plays missing from the list): neutral.
+out = attribute(summary(TO_20_17 + [GW], final=(27, 24)), QB_WR, 'Home U')
+assert out[1]['td_m'] == {'pass': [1.0]} and out[1]['tag'] is None, out
+# ESPN says the other team scored it: neutral.
+out = attribute(summary(TO_20_17 + [GW[:5] + ('2',)]), QB_WR, 'Home U')
+assert out[1]['td_m'] == {'pass': [1.0]} and out[1]['tag'] is None, out
+assert attribute(summary(TO_20_17 + [GW[:5] + ('1',)]), QB_WR, 'Home U')[1]['td_m'] == {'pass': [2.0]}
+
+# Same go-ahead score in the 1st quarter: weight 1.0 and no tag.
+s = summary([('J. Smith run for 5 yds, for a TD (K. Kicker KICK)', 1, '9:00', 0, 7)])
+out = attribute(s, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1)], 'Home U')
+assert out[1]['td_m'] == {'rush': [1.0]} and out[1]['tag'] is None, out
+
+# Two players with the same initial and surname: the TD goes to neither.
+out = attribute(s, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1),
+                    pl(3, 'Home U', 'Jalen', 'Smith', rushingTouchdowns=1)], 'Home U')
+assert out == {}, out
+
+# ESPN's longer prefixes tell same-initial teammates apart.
+s2 = summary([('E. Colson pass to Car. Cheeks for 13 yds, for a TD (K KICK)', 1, '9:00', 0, 7),
+              ('E. Colson pass to Cash Cheeks for 9 yds, for a TD (K KICK)', 2, '9:00', 0, 14)])
+out = attribute(s2, [pl(6, 'Home U', 'Carver', 'Cheeks', receivingTouchdowns=1),
+                     pl(7, 'Home U', 'Cash', 'Cheeks', receivingTouchdowns=1)], 'Home U')
+assert out[6]['td_m'] == {'rec': [1.0]} and out[7]['td_m'] == {'rec': [1.0]}, out
+
+# A namesake on the OTHER team is never a candidate.
+out = attribute(s, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1),
+                    pl(3, 'Away St', 'Jalen', 'Smith', rushingTouchdowns=1)], 'Home U')
+assert list(out) == [1], out
+
+# Nickname in the feed ("Bobby" for Robert): surname alone, unique on that
+# side with a TD left, is enough.
+s = summary([('Bobby Jones 5 Yd Run (K. Kicker Kick)', 2, '3:00', 0, 7)])
+out = attribute(s, [pl(4, 'Home U', 'Robert', 'Jones', rushingTouchdowns=1)], 'Home U')
+assert out[4]['td_m'] == {'rush': [1.0]}, out
+
+# The box score caps it: one rushing TD in the box, two plays with his name.
+s = summary([('J. Smith run for 5 yds, for a TD (K KICK)', 1, '9:00', 0, 7),
+             ('J. Smith run for 3 yds, for a TD (K KICK)', 2, '9:00', 0, 14)])
+out = attribute(s, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1)], 'Home U')
+assert out[1]['td_m'] == {'rush': [1.0]}, out
+
+# Garbage time: up 28 in the 4th.
+s = summary([(TD, 1, '9:00', 0, 7), (TD, 2, '9:00', 0, 14), (TD, 3, '9:00', 0, 21), (TD, 3, '1:00', 0, 28),
+             ('J. Smith run for 5 yds, for a TD (K KICK)', 4, '10:00', 0, 35)])
+out = attribute(s, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1)], 'Home U')
+assert out[1]['td_m'] == {'rush': [0.5]}, out
+
+# Interception: the throwing team's only QB with an INT in the box takes it.
+# The score before it comes from the reconciled scoring plays (away 20, home 17
+# at 3:00 of the 4th), not the drive log's own score fields, which are noisier
+# (here deliberately wrong at 0-0).
+def int_play(period, clock):
+    return {'type': {'text': 'Pass Interception Return'}, 'period': {'number': period},
+            'clock': {'displayValue': clock}, 'awayScore': 0, 'homeScore': 0, 'start': {'team': {'id': '1'}},
+            'text': f'({clock}) Shotgun #7 J.Smith pass intercepted by #2 X.Young at the 30'}
+QBS = [pl(1, 'Home U', 'Jake', 'Smith', interceptions=1, passingAttempts=30),
+       pl(5, 'Home U', 'Ty', 'Backup', interceptions=0, passingAttempts=2)]
+out = attribute(summary(TO_20_17, plays=[int_play(4, '3:00')]), QBS, 'Home U')
+assert out[1]['int_m'] == [1.5], out   # down 3, 3 minutes left: clutch
+assert 5 not in out
+# ... and in a game whose scores don't reconcile, neutral
+out = attribute(summary(BAD, plays=[int_play(4, '3:00')]), QBS, 'Home U')
+assert out[1]['int_m'] == [1.0], out
+
+# One player stored under two ids (Akron's Marcel Williams, 2026) with the
+# same box score: rate him once, under the active record.
+twins = [dict(pl(4244849, 'Akron', 'Marcel', 'Williams', receptions=5), active=0),
+         dict(pl(5193341, 'Akron', 'Marcel', 'Williams', receptions=5), active=1),
+         dict(pl(9, 'Akron', 'Mike', 'Williams', receptions=2), active=1)]
+assert sorted(p['pid'] for p in dedupe(twins)) == [9, 5193341]
+# same name, different box score: two real players, keep both
+assert len(dedupe([dict(pl(1, 'A', 'Jo', 'Li', receptions=1), active=1),
+                   dict(pl(2, 'A', 'Jo', 'Li', receptions=3), active=1)])) == 2
+
+# Stats come from the game's own ESPN box score (it agreed with CFBD's season
+# totals far more often than the stored game logs did, 2026-12-10).
+bx = {'boxscore': {'players': [{'team': {'displayName': 'T'}, 'statistics': [
+    {'name': 'passing', 'labels': ['C/ATT', 'YDS', 'AVG', 'TD', 'INT', 'QBR'],
+     'athletes': [{'athlete': {'id': '5141571'}, 'stats': ['18/29', '247', '8.5', '1', '2', '--']}]},
+    {'name': 'rushing', 'labels': ['CAR', 'YDS', 'AVG', 'TD', 'LONG'],
+     'athletes': [{'athlete': {'id': '5141571'}, 'stats': ['6', '-12', '-2.0', '0', '9']}]},
+    {'name': 'receiving', 'labels': ['REC', 'YDS', 'AVG', 'TD', 'LONG'],
+     'athletes': [{'athlete': {'id': '77'}, 'stats': ['4', '104', '26.0', '1', '61']}]},
+    {'name': 'fumbles', 'labels': ['FUM', 'LOST', 'REC'],
+     'athletes': [{'athlete': {'id': '77'}, 'stats': ['1', '1', '0']}]},
+    {'name': 'kickReturns', 'labels': ['NO', 'YDS'],
+     'athletes': [{'athlete': {'id': '99'}, 'stats': ['2', '41']}]}]}]}}
+b = box_stats(bx)
+assert b[5141571] == {'completions': 18, 'passingAttempts': 29, 'passingYards': 247, 'passingTouchdowns': 1,
+                      'interceptions': 2, 'rushingAttempts': 6, 'rushingYards': -12, 'rushingTouchdowns': 0}, b
+assert b[77] == {'receptions': 4, 'receivingYards': 104, 'receivingTouchdowns': 1, 'fumblesLost': 1}, b
+# in the box only as a returner: he is in the game with no offensive stats,
+# and that answer wins over whatever his stored log says
+assert b[99] == {}, b
+assert box_stats({}) == {}
+
+# No summary at all (or one without plays): nothing attributed, no crash.
+assert attribute({}, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1)], 'Home U') == {}
 
 print('performance ratings: ok')
