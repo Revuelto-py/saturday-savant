@@ -91,6 +91,7 @@ from lib import espn_board
 from lib import live_feed
 from lib import game_leaders
 from lib import rivalry
+from lib import team_sheet
 from collections import OrderedDict, defaultdict
 from itertools import groupby
 
@@ -2743,6 +2744,17 @@ def compute_havoc_field_pos_percentiles(all_teams_advanced, team_name):
         percentiles[metric] = max(1, min(99, pct))
 
     return percentiles
+
+
+@data_cache.memoize(timeout=21600)
+def _team_sheet_field(season):
+    """Every FBS team's value on every Team Stats row for a season (lib/team_sheet).
+    Ranking one team needs the whole field, so it is gathered once per season."""
+    conn = get_db()
+    try:
+        return team_sheet.field(conn.cursor(), season)
+    finally:
+        release_db(conn)
 
 
 @data_cache.memoize(timeout=21600)
@@ -5818,6 +5830,14 @@ def _pct_rgb(p):
 def pct_fill(p):
     return '#%02x%02x%02x' % _pct_rgb(p)
 
+def pct_text(p):
+    """The percentile colour as text on a dark card: the bar's colour lifted
+    toward white until it clears 4.5:1 on #17181c."""
+    c, bg = _pct_rgb(p), _srgb_lum((23, 24, 28))
+    while (_srgb_lum(c) + 0.05) / (bg + 0.05) < 4.5:
+        c = tuple(round(v + (255 - v) * 0.08) for v in c)
+    return '#%02x%02x%02x' % c
+
 def pct_knob(p):
     """The knob prints its number in white on every percentile, so it is the
     bar's colour darkened only as far as white needs to clear 4.5:1."""
@@ -5863,7 +5883,7 @@ def hero_pair(away_hex, home_hex):
     return forecast_pair(up(away_hex), up(home_hex))
 
 
-app.jinja_env.globals.update(shade=shade, pct_fill=pct_fill, pct_knob=pct_knob, hex_rgba=hex_rgba,
+app.jinja_env.globals.update(shade=shade, pct_fill=pct_fill, pct_knob=pct_knob, pct_text=pct_text, hex_rgba=hex_rgba,
                              white_knob=white_knob, poster_ink=poster_ink, POSITION_NAMES=POSITION_NAMES,
                              hero_pair=hero_pair)
 
@@ -7601,18 +7621,10 @@ def team(team_ref):
             if p.get('PCT') is not None and float(p.get('PCT', 0)) <= 1.0:
                 p['PCT'] = round(float(p['PCT']) * 100, 1)
 
-        # Precomputed once per season (all teams) and read here — a copy so the
-        # havoc merge below never mutates the shared cached object.
-        percentiles = dict(_team_percentiles_all(season).get(team_name, {}))
-
-        cursor.execute('SELECT * FROM team_stats WHERE team=%s AND season=%s', (team_name, season))
-        ts = cursor.fetchone()
-        team_adv = _team_adv_from_row(ts)
-
         # NOTE: the block below used to be nested inside `if ts:`, which meant
         # brand-new FBS programs with no team_stats row yet (e.g. teams just
         # joining from FCS) fell through with no return statement at all —
-        # a 500 error. sp/recruiting/havoc are independent lookups that each
+        # a 500 error. sp/recruiting are independent lookups that each
         # already null-check their own row, so they run unconditionally now.
         cursor.execute('SELECT rating, ranking, offense_rating, offense_ranking, defense_rating, defense_ranking, special_teams_rating FROM sp_ratings WHERE team=%s AND season=%s', (team_name, season))
         sp_row = cursor.fetchone()
@@ -7691,26 +7703,6 @@ def team(team_ref):
         ''', (team_name, season))
         recruiting = [{'year': r[0], 'rank': r[1], 'points': round(r[2], 1) if r[2] else None}
                       for r in cursor.fetchall()]
-
-        # Havoc + field position (from team_advanced) — just this team's row.
-        # The havoc/field-position percentiles are already merged into
-        # `percentiles` by _team_percentiles_all(season) above, so there's no
-        # need to pull the whole field here anymore.
-        cursor.execute('SELECT * FROM team_advanced WHERE season=%s AND team=%s', (season, team_name))
-        adv_cols = [d[0] for d in cursor.description]
-        _adv = cursor.fetchone()
-        adv_row = dict(zip(adv_cols, _adv)) if _adv else None
-        havoc = None
-        if adv_row and adv_row.get('def_havoc_total') is not None:
-            havoc = {
-                'total':   round(adv_row['def_havoc_total'] * 100, 1),
-                'front7':  round(adv_row['def_havoc_front7'] * 100, 1) if adv_row['def_havoc_front7'] else None,
-                'db':      round(adv_row['def_havoc_db'] * 100, 1) if adv_row['def_havoc_db'] else None,
-                'off_fp':  round(adv_row['off_field_pos_avg_start'], 1) if adv_row['off_field_pos_avg_start'] else None,
-                'def_fp':  round(adv_row['def_field_pos_avg_start'], 1) if adv_row['def_field_pos_avg_start'] else None,
-                'scoring_opps': adv_row['off_scoring_opps'],
-                'pts_per_opp': round(adv_row['off_pts_per_opp'], 2) if adv_row['off_pts_per_opp'] else None,
-            }
 
         # Use the per-season conference (realignment) for the standings header/logo.
         conf_logo = get_conference_logos(cursor).get(team_season_conf)
@@ -7856,12 +7848,32 @@ def team(team_ref):
         # is empty for the current season because the table stops at 2025.
         situational = _team_situational(team_name, season)
 
+        # The Team Stats tab (lib/team_sheet), built only when that tab renders:
+        # the game log reads every completed game's stored ESPN summary.
+        stat_sheet = None
+        if request.args.get('pane') == 'team-stats' or request.args.get('tab') == 'team-stats':
+            fld = _team_sheet_field(season)
+            _prim = team_hex(team_info[4], '#1e3a5f') if team_info[4] else '#1e3a5f'
+            stat_sheet = dict(
+                n=fld['n'] if fld else None,
+                sections=team_sheet.sheet(fld, team_name) if fld else [],
+                sos_rank=team_sheet.rank_of(fld['sos'], team_name) if fld else None,
+                st_rank=team_sheet.rank_of(fld['sp_st'], team_name) if fld else None,
+                ladder_svr=team_sheet.ladder(fld['order_svr'], team_name) if fld else [],
+                ladder_sp=team_sheet.ladder(fld['order_sp'], team_name) if fld else [],
+                games=team_sheet.games(cursor, team_name, season, team_info[6] or team_info[3],
+                                       fld['svr_rank'] if fld else {}),
+                primary=_prim,
+                accent=landscape.second_series(_prim, team_hex(team_info[5], None) if team_info[5] else None),
+                on_primary='#ffffff' if (landscape._lum(_prim) or 0) < .35 else '#0b0c0e',
+            )
+
         ctx = dict(
                 team=team_info, record=record, projected_record=projected_record,
                 season_stats=season_stats,
                 returning=returning, nfl_talent=nfl_talent, transfers=transfers,
                 top_transfers=top_transfers, next_game=next_game,
-                situational=situational,
+                situational=situational, stat_sheet=stat_sheet,
                 hero_ranks=hero_ranks,
                 season=season, is_current_season=is_current,
                 is_upcoming_season=is_upcoming, has_games=has_games,
@@ -7881,11 +7893,11 @@ def team(team_ref):
                 receiving_stats=receiving_stats, defensive_stats=defensive_stats,
                 kicking_stats=kicking_stats, punting_stats=punting_stats,
                 kick_return_stats=kick_return_stats, punt_return_stats=punt_return_stats,
-                team_adv=team_adv, percentiles=percentiles, sp=sp, svr=svr,
+                sp=sp, svr=svr,
                 svr_week=svr_week,
                 ap_rankings=ap_rankings, team_rank=team_rank, rank_poll=rank_poll,
                 team_awards=team_awards, head_coach=head_coach,
-                recruiting=recruiting, havoc=havoc, conf_logo=conf_logo,
+                recruiting=recruiting, conf_logo=conf_logo,
                 team_slug=team_ref,
                 tab=request.args.get('tab', ''))
 

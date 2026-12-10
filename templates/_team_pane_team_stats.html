@@ -1,362 +1,285 @@
-{# Inner markup of the team page's team stats tab.
-   Extracted so the tab can be fetched on demand: the full team page was
-   773KB because every tab shipped whether or not it was opened. Rendered
-   standalone by /team/<x>?pane=team-stats, and included by team.html when
-   ?tab=team-stats asks for it server-side (the no-JS path). #}
-{# Standalone render gets none of team.html's header, so carry what this
-   markup uses: the passing-chart import, the team colour and ordinal. #}
-{% import "_passing_chart.html" as pc %}
-{% set c1 = team[4] if team[4] else '#1e3a5f' %}
-{% macro ordinal(n) -%}
-{%- if n % 100 in [11,12,13] -%}{{ n }}th
-{%- elif n % 10 == 1 -%}{{ n }}st{%- elif n % 10 == 2 -%}{{ n }}nd{%- elif n % 10 == 3 -%}{{ n }}rd
-{%- else -%}{{ n }}th{%- endif -%}
-{%- endmacro %}
+{# Inner markup of the team page's Team Stats tab: a numbers-only stat sheet.
+   Rendered standalone by /team/<x>?pane=team-stats and included by team.html
+   for ?tab=team-stats (the no-JS path). Data: stat_sheet (lib/team_sheet.py,
+   built in main.team only when this tab renders), svr, sp, situational,
+   passing_profile, returning. Every rank and percentile is against the
+   season's FBS field. No generated sentences: the user wants this tab to be
+   access to numbers. #}
+{% set S = stat_sheet %}
+{% set G = S.games if S else none %}
+{% set T = team[0] %}
+{% macro ord_(n) %}{{ n }}{{ 'th' if n % 100 in [11, 12, 13] else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }}{% endmacro %}
 {% macro signed(v, fmt='%+.1f') %}{{ (fmt|format(v)).replace('-', '−') }}{% endmacro %}
-{# A national rank as the share of a hardest-to-easiest bar: #1 fills it. #}
-{% macro rank_fill(r, n=136) %}{{ '%.1f'|format(100 * (1 - (r - 1) / (n - 1)) if r and r <= n else 0) }}{% endmacro %}
-{# "top-10", "top-25", … for the headline. #}
-{% macro tier(r) -%}
-{%- if r <= 10 %}top-10{% elif r <= 25 %}top-25{% elif r <= 50 %}top-50{% elif r <= 86 %}mid-pack{% else %}bottom-50{% endif -%}
+{% macro bar(c) -%}
+<span class="tsb-trk" role="img" aria-label="{{ c.pord }} percentile, {{ c.ord }} of {{ c.n }}"><i style="width: {{ c.pct }}%; background: {{ pct_fill(c.pct) }}"></i><b style="left: {{ [[c.pct, 5]|max, 95]|min }}%; background: {{ pct_knob(c.pct) }}">{{ c.pct }}</b></span>
 {%- endmacro %}
-{# Percentile colour is the sitewide continuous scale (pct_fill / pct_knob in
-   main.py), shared with the player and compare pages. #}
-{% macro pct_row(label, val, metric, kind='') %}
-{% set p = percentiles.get(metric) %}
-<div class="ts-pct">
-    <span class="ts-pct-label">{{ label }}</span>
-    <span class="ts-pct-track">
-        {% if p is not none %}
-        <span class="ts-pct-fill" style="width: {{ p }}%; background: {{ pct_fill(p) }}"></span>
-        <span class="ts-pct-knob" style="left: {{ p }}%; background: {{ pct_knob(p) }}" aria-label="{{ p }}th percentile">{{ p }}</span>
+{% macro cell(c, first, na) -%}
+{%- if c -%}
+<span class="v{{ '' if first else ' sep' }}">{{ c.txt }}<i>FBS {{ c.avg_txt }}</i></span>{{ bar(c) }}<span class="a">{{ c.avg_txt }}</span>
+{%- else -%}
+<span class="na{{ '' if first else ' sep' }}">{{ na }}</span>
+{%- endif -%}
+{%- endmacro %}
+{% macro rank_txt(r) %}{% if r %}<em style="color: {{ pct_text(((1 - (r - 1) / ((S.n or 2) - 1)) * 100)|round|int) }}">No. {{ r }}</em>{% endif %}{% endmacro %}
+
+<div class="pt-4 tsb">
+<p class="tsb-meta">{{ season }} season{% if svr_week %}, through week {{ svr_week }}{% endif %}{% if S and S.n %} · percentiles among {{ S.n }} FBS teams{% endif %}</p>
+
+{% if not has_games %}
+<div class="pending-panel">Ratings, the stat sheet and the game log for {{ season }} fill in once games are played. Returning production below is available now.</div>
+{% endif %}
+
+{# ── Ratings: the tab's opener, in the team's colours ─────────────────── #}
+{% if S and (svr or sp) %}
+{% macro system(name, href, ov, rank, ladder, subs) %}
+<div class="tsb-sys">
+    <h3>{% if href %}<a href="{{ href }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</h3>
+    <div class="tsb-rtop">
+        <div class="tsb-rhead"><strong class="n">{{ ov }}</strong>{% if rank %}<div><span>No. {{ rank }}</span><i>of {{ S.n }} FBS</i></div>{% endif %}</div>
+        {% if ladder %}
+        <ol class="tsb-lad">
+            {% for t in ladder %}
+            {% if t is none %}<li class="gap" aria-hidden="true">···</li>
+            {% elif t.team == T %}<li class="me"><span class="n">{{ t.rank }}</span>{% if t.logo %}<img src="{{ t.logo }}" alt="" width="22" height="22" loading="lazy">{% else %}<span></span>{% endif %}<span>{{ t.team }}</span><b class="n">{{ signed(t.v) }}</b></li>
+            {% else %}<li><a href="{{ team_url(t.team, season) }}"><span class="n">{{ t.rank }}</span>{% if t.logo %}<img src="{{ t.logo }}" alt="" width="22" height="22" loading="lazy">{% else %}<span></span>{% endif %}<span>{{ t.team }}</span><b class="n">{{ signed(t.v) }}</b></a></li>
+            {% endif %}
+            {% endfor %}
+        </ol>
         {% endif %}
-    </span>
-    <span class="ts-pct-val">{% if val is none %}—{% elif kind == 'epa' %}{{ signed(val, '%+.2f') }}{% elif kind == 'pct' %}{{ val }}%{% elif kind == 'yd' %}{{ val }} yd{% else %}{{ val }}{% endif %}</span>
+    </div>
+    <div class="tsb-rsub">
+        {% for label, val, r in subs %}
+        <div><span>{{ label }}</span><strong class="n">{{ val }}</strong>{{ rank_txt(r) }}</div>
+        {% endfor %}
+    </div>
 </div>
 {% endmacro %}
-{% macro key_tile(label, val, sub='') %}
-<div class="ts-key"><span class="ts-key-label">{{ label }}</span><span class="ts-key-val">{{ val }}</span><span class="ts-key-sub">{{ sub }}</span></div>
-{% endmacro %}
-{% macro pctl_sub(metric) %}{% set p = percentiles.get(metric) if percentiles else none %}{{ (ordinal(p) ~ ' pctl') if p is not none else '' }}{% endmacro %}
-{% macro group(name) %}<div class="ts-group"><span>{{ name }}</span></div>{% endmacro %}
-
-<div class="pt-4 ts-pane">
-
-    <header class="ts-head">
-        <div class="ts-kicker">{{ season }} Team Analytics{% if svr_week %} · through week {{ svr_week }}{% endif %}</div>
-        {% if svr and svr.off_ranking and svr.def_ranking %}
-        {% set ro, rd = svr.off_ranking, svr.def_ranking %}
-        <h2 class="ts-headline">{% if ro * 2 <= rd and rd - ro >= 10 %}A {{ tier(ro) }} offense carrying a {{ tier(rd) }} defense{% elif rd * 2 <= ro and ro - rd >= 10 %}A {{ tier(rd) }} defense carrying a {{ tier(ro) }} offense{% else %}A {{ tier(ro) }} offense and a {{ tier(rd) }} defense{% endif %}</h2>
-        {% else %}
-        <h2 class="ts-headline">What {{ team[0] }} does well, and what it doesn&rsquo;t</h2>
-        {% endif %}
-        <p class="ts-intro">Predictive ratings and opponent-adjusted efficiency. Percentiles are against all FBS teams with garbage time removed, and every bar reads the same way: further right is better.</p>
-    </header>
-
-    {% if not has_games %}
-    <div class="pending-panel">Savant Rating, SP+, and opponent-adjusted efficiency for {{ season }} will appear here once games are played. The roster-based <b>Returning Production</b> breakdown below is available now for a preseason read.</div>
-    {% endif %}
-
-    {% set has_disc = situational and (situational.box or situational.ats) %}
-    {% set has_pass = passing_profile and (passing_profile.offense or passing_profile.defense) %}
-    <nav class="ts-jump" aria-label="Team stats sections">
-        {% if svr or sp %}<a href="#ts-ratings">Ratings</a>{% endif %}
-        {% if team_adv %}<a href="#ts-sides">Offense &amp; Defense</a>{% endif %}
-        {% if has_disc %}<a href="#ts-disc">Discipline &amp; spread</a>{% endif %}
-        {% if has_pass %}<a href="#ts-pass">Passing game</a>{% endif %}
-        {% if returning %}<a href="#ts-ret">Returning production</a>{% endif %}
-        <a href="#ts-gloss">Glossary</a>
-    </nav>
-
-    {# ── Ratings: the two predictive models, same shape ─────────────────── #}
-    {% if svr or sp %}
-    <section id="ts-ratings" class="ts-models" aria-label="Ratings">
+<section id="tsb-rat" class="tsb-rat" aria-labelledby="tsb-rat-h"
+         style="--tc-glow: {{ hex_rgba(S.primary, 0.5) }}; --tc-glow2: {{ hex_rgba(S.primary, 0.18) }}; --tc-acc: {{ S.accent }}; --tc-acc-glow: {{ hex_rgba(S.accent, 0.13) }}; --tc-row: {{ hex_rgba(S.primary, 0.95) }}; --tc-row2: {{ hex_rgba(S.primary, 0.35) }}; --tc-on: {{ S.on_primary }}">
+    <h2 class="tsb-h2" id="tsb-rat-h">Ratings</h2>
+    <div class="tsb-rgrid">
         {% if svr %}
-        <div class="dark-card ts-model">
-            <div class="ts-model-top">
-                <h3 class="ts-kicker">Savant Rating</h3>
-                <a class="ts-link" href="/savant-rating">How it works →</a>
-            </div>
-            <div class="ts-model-head">
-                <span class="ts-model-big">{{ signed(svr.net_rating) if svr.net_rating is not none else '—' }}</span>
-                <span class="ts-model-sub">Net{% if svr.net_ranking %} · #{{ svr.net_ranking }} nationally{% endif %}</span>
-            </div>
-            {% for label, val, rank in (('Offense', svr.off_rating, svr.off_ranking), ('Defense', svr.def_rating, svr.def_ranking)) %}
-            <div class="ts-model-row">
-                <span class="ts-model-label">{{ label }}</span>
-                <span class="ts-model-val">{{ val if val is not none else '—' }}</span>
-                <span class="ts-bar" aria-hidden="true"><span style="width: {{ rank_fill(rank) }}%"></span></span>
-                <span class="ts-model-rank">{{ ('#' ~ rank) if rank else '—' }}</span>
-            </div>
-            {% endfor %}
-            <div class="ts-model-row">
-                <span class="ts-model-label">Schedule</span>
-                <span class="ts-model-val">{{ signed(svr.sos) if svr.sos is not none else '—' }}</span>
-                <span class="ts-model-note">average opponent Net</span>
-            </div>
-        </div>
+        {{ system('Savant Rating', '/savant-rating', signed(svr.net_rating) if svr.net_rating is not none else '—', svr.net_ranking, S.ladder_svr,
+                  [('Offense', svr.off_rating if svr.off_rating is not none else '—', svr.off_ranking),
+                   ('Defense', svr.def_rating if svr.def_rating is not none else '—', svr.def_ranking),
+                   ('Schedule', signed(svr.sos) if svr.sos is not none else '—', S.sos_rank)]) }}
         {% endif %}
         {% if sp %}
-        <div class="dark-card ts-model">
-            <div class="ts-model-top">
-                <h3 class="ts-kicker">SP+</h3>
-                <span class="ts-model-note">Bill Connelly&rsquo;s model</span>
-            </div>
-            <div class="ts-model-head">
-                <span class="ts-model-big">{{ sp.rating }}</span>
-                <span class="ts-model-sub">Overall{% if sp.ranking %} · #{{ sp.ranking }} nationally{% endif %}</span>
-            </div>
-            {% for label, val, rank in (('Offense', sp.off_rating, sp.off_ranking), ('Defense', sp.def_rating, sp.def_ranking)) %}
-            <div class="ts-model-row">
-                <span class="ts-model-label">{{ label }}</span>
-                <span class="ts-model-val">{{ val if val is not none else '—' }}</span>
-                <span class="ts-bar" aria-hidden="true"><span style="width: {{ rank_fill(rank) }}%"></span></span>
-                <span class="ts-model-rank">{{ ('#' ~ rank) if rank else '—' }}</span>
-            </div>
-            {% endfor %}
-            <div class="ts-model-row">
-                <span class="ts-model-label">Special teams</span>
-                <span class="ts-model-val">{{ sp.st_rating if sp.st_rating is not none else '—' }}</span>
-                <span class="ts-model-note">SP+ component</span>
-            </div>
-        </div>
+        {{ system('SP+', none, signed(sp.rating) if sp.rating is not none else '—', sp.ranking, S.ladder_sp,
+                  [('Offense', sp.off_rating if sp.off_rating is not none else '—', sp.off_ranking),
+                   ('Defense', sp.def_rating if sp.def_rating is not none else '—', sp.def_ranking),
+                   ('Special teams', signed(sp.st_rating) if sp.st_rating is not none else '—', S.st_rank)]) }}
         {% endif %}
-    </section>
-    {% endif %}
-
-    {# ── Offense and defense side by side ─────────────────────────────────── #}
-    {% if team_adv %}
-    <section id="ts-sides" class="ts-sides" aria-label="Offense and defense">
-        <div class="dark-card ts-side">
-            <div class="ts-side-top">
-                <div class="ts-side-title"><h3>Offense</h3><span>{{ season }} · per game</span></div>
-                {% if season_stats %}
-                {% set gp = season_stats.games or 1 %}
-                {% set tot_ypg = (season_stats.pass_yds_pg + season_stats.rush_yds_pg) %}
-                {% set pass_pct = (season_stats.pass_yds_pg / tot_ypg * 100) if tot_ypg else 0 %}
-                {% set off_ypp = ((tot_ypg * gp) / team_adv.off_plays) if team_adv.off_plays else none %}
-                <div class="ts-keys">
-                    {{ key_tile('Points', '%.1f'|format(season_stats.pts_for_pg), ordinal(hero_ranks.pts_for_pg) if hero_ranks.pts_for_pg else '') }}
-                    {{ key_tile('Yards', '%.1f'|format(tot_ypg), '%.0f%% passing'|format(pass_pct)) }}
-                    {{ key_tile('Yards / play', '%.1f'|format(off_ypp) if off_ypp is not none else '—') }}
-                    {{ key_tile('Pass yards', '%.1f'|format(season_stats.pass_yds_pg), ordinal(hero_ranks.pass_yds_pg) if hero_ranks.pass_yds_pg else '') }}
-                    {{ key_tile('Rush yards', '%.1f'|format(season_stats.rush_yds_pg), ordinal(hero_ranks.rush_yds_pg) if hero_ranks.rush_yds_pg else '') }}
-                    {{ key_tile('EPA / play', signed(team_adv.off_ppa, '%+.2f') if team_adv.off_ppa is not none else '—', pctl_sub('off_ppa')) }}
-                </div>
-                {% endif %}
-            </div>
-            <div class="ts-bars">
-                {{ group('Efficiency') }}
-                {{ pct_row('EPA / play',         team_adv.off_ppa,           'off_ppa', 'epa') }}
-                {{ pct_row('Success rate',       team_adv.off_success_rate,  'off_success_rate', 'pct') }}
-                {{ pct_row('Explosiveness',      team_adv.off_explosiveness, 'off_explosiveness') }}
-                {{ group('Passing') }}
-                {{ pct_row('Pass EPA / play',    team_adv.off_pass_ppa,      'off_pass_ppa', 'epa') }}
-                {{ pct_row('Pass success rate',  team_adv.off_pass_sr,       'off_pass_sr', 'pct') }}
-                {{ pct_row('Pass explosiveness', team_adv.off_pass_exp,      'off_pass_exp') }}
-                {{ group('Rushing') }}
-                {{ pct_row('Rush EPA / play',    team_adv.off_rush_ppa,      'off_rush_ppa', 'epa') }}
-                {{ pct_row('Rush success rate',  team_adv.off_rush_sr,       'off_rush_sr', 'pct') }}
-                {{ pct_row('Rush explosiveness', team_adv.off_rush_exp,      'off_rush_exp') }}
-                {{ pct_row('Power success',      team_adv.off_power_success, 'off_power_success', 'pct') }}
-                {{ pct_row('Stuff rate',         team_adv.off_stuff_rate,    'off_stuff_rate', 'pct') }}
-                {{ pct_row('Line yards / carry', team_adv.off_line_yards,    'off_line_yards') }}
-                {{ pct_row('2nd level yards',    team_adv.off_second_level_yards, 'off_second_level_yards') }}
-                {{ pct_row('Open field yards',   team_adv.off_open_field_yards,   'off_open_field_yards') }}
-                {{ group('Field position') }}
-                {{ pct_row('Avg starting field position', havoc.off_fp if havoc else none, 'off_field_pos_avg_start', 'yd') }}
-            </div>
-        </div>
-
-        <div class="dark-card ts-side">
-            <div class="ts-side-top">
-                <div class="ts-side-title"><h3>Defense</h3><span>{{ season }} · allowed</span></div>
-                <div class="ts-keys">
-                    {% if season_stats %}{{ key_tile('Points allowed', '%.1f'|format(season_stats.pts_against_pg), ordinal(hero_ranks.pts_against_pg) if hero_ranks.pts_against_pg else '') }}{% endif %}
-                    {{ key_tile('EPA / play', signed(team_adv.def_ppa, '%+.2f') if team_adv.def_ppa is not none else '—', pctl_sub('def_ppa')) }}
-                    {{ key_tile('EPA / pass', signed(team_adv.def_pass_ppa, '%+.2f') if team_adv.def_pass_ppa is not none else '—', pctl_sub('def_pass_ppa')) }}
-                    {{ key_tile('EPA / rush', signed(team_adv.def_rush_ppa, '%+.2f') if team_adv.def_rush_ppa is not none else '—', pctl_sub('def_rush_ppa')) }}
-                    {{ key_tile('Success rate', ('%.1f%%'|format(team_adv.def_success_rate)) if team_adv.def_success_rate is not none else '—', pctl_sub('def_success_rate')) }}
-                    {{ key_tile('Havoc rate', ('%.1f%%'|format(havoc.total)) if havoc and havoc.total is not none else '—', pctl_sub('def_havoc_total')) }}
-                </div>
-            </div>
-            <div class="ts-bars">
-                {{ group('Efficiency') }}
-                {{ pct_row('EPA / play',         team_adv.def_ppa,           'def_ppa', 'epa') }}
-                {{ pct_row('Success rate',       team_adv.def_success_rate,  'def_success_rate', 'pct') }}
-                {{ pct_row('Explosiveness',      team_adv.def_explosiveness, 'def_explosiveness') }}
-                {{ group('Pass defense') }}
-                {{ pct_row('Pass EPA / play',    team_adv.def_pass_ppa,      'def_pass_ppa', 'epa') }}
-                {{ pct_row('Pass success rate',  team_adv.def_pass_sr,       'def_pass_sr', 'pct') }}
-                {{ pct_row('Pass explosiveness', team_adv.def_pass_exp,      'def_pass_exp') }}
-                {{ group('Run defense') }}
-                {{ pct_row('Rush EPA / play',    team_adv.def_rush_ppa,      'def_rush_ppa', 'epa') }}
-                {{ pct_row('Rush success rate',  team_adv.def_rush_sr,       'def_rush_sr', 'pct') }}
-                {{ pct_row('Rush explosiveness', team_adv.def_rush_exp,      'def_rush_exp') }}
-                {{ pct_row('Power success',      team_adv.def_power_success, 'def_power_success', 'pct') }}
-                {{ pct_row('Stuff rate',         team_adv.def_stuff_rate,    'def_stuff_rate', 'pct') }}
-                {{ pct_row('Line yards / carry', team_adv.def_line_yards,    'def_line_yards') }}
-                {{ pct_row('2nd level yards',    team_adv.def_second_level_yards, 'def_second_level_yards') }}
-                {{ pct_row('Open field yards',   team_adv.def_open_field_yards,   'def_open_field_yards') }}
-                {{ group('Havoc & field position') }}
-                {{ pct_row('Havoc rate',         havoc.total if havoc else none,  'def_havoc_total', 'pct') }}
-                {{ pct_row('Front 7 havoc',      havoc.front7 if havoc else none, 'def_havoc_front7', 'pct') }}
-                {{ pct_row('DB havoc',           havoc.db if havoc else none,     'def_havoc_db', 'pct') }}
-                {{ pct_row('Opponent starting field position', havoc.def_fp if havoc else none, 'def_field_pos_avg_start', 'yd') }}
-            </div>
-        </div>
-    </section>
-    <div class="ts-legend" aria-label="Percentile colours: blue is poor, grey-blue average, red great">
-        <span>Poor</span>
-        <span class="ts-legend-scale" style="background: linear-gradient(90deg, {{ pct_fill(0) }}, {{ pct_fill(50) }}, {{ pct_fill(100) }})"></span>
-        <span>Great</span>
     </div>
-    {% endif %}
+</section>
+{% endif %}
 
-    {# ── Discipline and the spread: what the box score and the betting lines
-       carry that nothing else on the page reports. #}
-    {% if has_disc %}
-    <section id="ts-disc" class="ts-section" aria-labelledby="ts-disc-h">
-        <div class="ts-section-top">
-            <h3 class="ts-h3" id="ts-disc-h">Discipline &amp; the spread</h3>
-            <span class="ts-section-note">{{ season }} · completed games{% if situational.box %} · {{ situational.box.n }} played{% endif %}{% if situational.ats %} · {{ situational.ats.n }} with a closing line{% endif %}</span>
-        </div>
-        {# Two subjects, two rows of one card: a single grid of nine wrapped
-           wherever it ran out of room and left one card alone on a row. #}
-        <div class="dark-card ts-strips">
-            {% if situational.box %}{% set b = situational.box %}
-            <dl class="ts-strip ts-strip--disc">
-            <div><dt>Turnover margin</dt><dd class="{{ 'is-pos' if b.tov_margin > 0 else ('is-neg' if b.tov_margin < 0 else '') }}">{{ signed(b.tov_margin, '%+d') }}</dd><p>{{ signed(b.tov_margin_pg, '%+.2f') }} per game</p></div>
-            <div><dt>Giveaways</dt><dd>{{ b.giveaways_pg }}</dd><p>per game</p></div>
-            <div><dt>Takeaways</dt><dd>{{ b.takeaways_pg }}</dd><p>per game</p></div>
-            <div><dt>Penalties</dt><dd>{{ b.pen_pg }}</dd><p>{{ b.pen_yds_pg }} yards per game</p></div>
-            <div><dt>Time of possession</dt><dd>{{ b.top or '—' }}</dd><p>per game</p></div>
-            </dl>
-            {% endif %}
-            {% if situational.ats %}{% set a = situational.ats %}
-            <dl class="ts-strip">
-            <div><dt>ATS record</dt><dd>{{ a.w }}–{{ a.l }}{% if a.p %}–{{ a.p }}{% endif %}</dd><p>{% if a.p %}{{ a.p }} push{{ '' if a.p == 1 else 'es' }}{% else %}no pushes{% endif %}</p></div>
-            <div><dt>Cover rate</dt><dd>{{ ('%.1f'|format(a.pct)) ~ '%' if a.pct is not none else '—' }}</dd><p>of decided games</p></div>
-            <div><dt>Cover margin</dt><dd class="{{ 'is-pos' if a.cover_margin > 0 else ('is-neg' if a.cover_margin < 0 else '') }}">{{ signed(a.cover_margin) }}</dd><p>points vs the number</p></div>
-            <div><dt>Over / Under</dt><dd>{{ a.over }} / {{ a.under }}</dd><p>games with a total</p></div>
-            </dl>
-            {% endif %}
-        </div>
-        {% if not situational.box and has_games %}
-        <p class="ts-note">Turnovers, penalties and time of possession for {{ season }} aren't in yet.</p>
+{% set has_pass = passing_profile and (passing_profile.offense or passing_profile.defense) %}
+<nav class="tsb-jump" aria-label="Team stats sections">
+    {% if S %}{% for sec in S.sections %}<a href="#tsb-{{ sec.id }}">{{ {'Line play and havoc': 'Line play', 'Turnovers and penalties': 'Turnovers', 'Field position and special teams': 'Field position'}.get(sec.title, sec.title) }}</a>{% endfor %}{% endif %}
+    {% if G and G.log %}<a href="#tsb-res">Results</a>{% endif %}
+    {% if has_pass %}<a href="#tsb-loc">Pass locations</a>{% endif %}
+    {% if returning %}<a href="#tsb-ret">Returning</a>{% endif %}
+    <a href="#tsb-gl">Glossary</a>
+</nav>
+
+{# ── Phase tables: value | percentile bar | FBS average, both sides ───── #}
+{% if S %}
+{% for sec in S.sections %}
+<section id="tsb-{{ sec.id }}" class="tsb-card" aria-labelledby="tsb-{{ sec.id }}-h">
+    <h2 class="tsb-h2" id="tsb-{{ sec.id }}-h">{{ sec.title }}</h2>
+    <div class="tsb-st h"><span class="k"></span><span class="lab hl">{{ sec.left }}</span><span class="lab a">FBS avg</span><span class="lab hl sep">{{ sec.right }}</span><span class="lab a">FBS avg</span></div>
+    {% for r in sec.rows %}
+    <div class="tsb-st"><span class="k">{{ r.label }}</span>{{ cell(r.m, true, r.na) }}{{ cell(r.o, false, r.na) }}</div>
+    {% endfor %}
+</section>
+{% endfor %}
+{% endif %}
+
+{# ── Results: number tiles, then the game log ─────────────────────────── #}
+{% if G and G.log %}
+{% set ats = situational.ats if situational else none %}
+<section id="tsb-res" class="tsb-card" aria-labelledby="tsb-res-h">
+    <h2 class="tsb-h2" id="tsb-res-h">Results</h2>
+    <div class="tsb-tiles">
+        <div class="tsb-tl"><b>Record</b><strong class="n">{{ record[0] }}–{{ record[1] }}</strong><span>{% if team_conf_record %}{{ team_conf_record.conf_wins }}–{{ team_conf_record.conf_losses }} {{ team_season_conf or team_conf_record.conf }}{% endif %}</span></div>
+        <div class="tsb-tl"><b>Points</b><strong class="n">{{ G.pf }}–{{ G.pa }}</strong><span>for, against</span></div>
+        <div class="tsb-tl"><b>One-score games</b><strong class="n">{{ G.close_w }}–{{ G.close_l }}</strong><span>8 points or fewer</span></div>
+        {% if G.vs_fc_avg is not none %}<div class="tsb-tl"><b>vs Savant Forecast</b><strong class="n">{{ signed(G.vs_fc_avg) }}</strong><span>per game · beat it {{ G.beat_fc }} of {{ G.fc_n }}</span></div>{% endif %}
+        {% if ats %}
+        <div class="tsb-tl"><b>Against the spread</b><strong class="n">{{ ats.w }}–{{ ats.l }}–{{ ats.p }}</strong><span>{% if ats.cover_margin is not none %}cover margin {{ signed(ats.cover_margin) }}{% endif %}</span></div>
+        <div class="tsb-tl"><b>Over / under</b><strong class="n">{{ ats.over }}–{{ ats.under }}</strong><span>vs closing total</span></div>
         {% endif %}
-    </section>
-    {% endif %}
-
-    {# ── Pass offense vs pass defense, side by side because the comparison is
-       the point. The charts themselves are unchanged. #}
-    {% if has_pass %}
-    <section id="ts-pass" class="ts-section" aria-labelledby="ts-pass-h">
-        <div class="ts-section-top">
-            <h3 class="ts-h3" id="ts-pass-h">Passing game</h3>
-            <span class="ts-section-note">Where {{ team[0] }} throws it, and where opponents throw on them</span>
-        </div>
-        <div class="dark-card tp-passing" style="padding:24px">
-            <div class="pc-grid">
-                {{ pc.passing_chart(passing_profile.offense, 'Offense', 'passes thrown', 'this offense threw', legend=false) }}
-                {{ pc.passing_chart(passing_profile.defense, 'Defense', 'passes allowed', 'opponents threw on this defense', legend=false) }}
-            </div>
-            <p class="pc-legend">
-                <span class="ph-key ph-key-hot"></span> thrown here more often than the FBS average ·
-                <span class="ph-key ph-key-cold"></span> less often
-            </p>
-        </div>
-    </section>
-    {% endif %}
-
-    {# ── Returning production: share of last season's output back this year. #}
-    {% if returning %}
-    <section id="ts-ret" class="ts-section" aria-labelledby="ts-ret-h">
-        <div class="ts-section-top">
-            <h3 class="ts-h3" id="ts-ret-h">Returning production</h3>
-            <span class="ts-section-note">Share of {{ returning.prior }} production back on the {{ season }} roster (same school)</span>
-        </div>
-        <div class="ts-ret">
-            <div class="dark-card ts-ret-bars">
-                {% for label, pct, rank in (('Offense', returning.off_pct, returning.off_rank), ('Defense', returning.def_pct, returning.def_rank), ('Overall', returning.overall_pct, returning.overall_rank)) %}
-                <div class="ts-model-row ts-ret-row">
-                    <span class="ts-model-label">{{ label }}</span>
-                    <span class="ts-model-val">{{ ('%s%%'|format(pct)) if pct is not none else '—' }}</span>
-                    <span class="ts-bar" aria-hidden="true"><span style="width: {{ pct if pct is not none else 0 }}%"></span></span>
-                    <span class="ts-model-rank">{{ ('#' ~ rank ~ ' of ' ~ returning.n) if rank else '—' }}</span>
-                </div>
-                {% endfor %}
-            </div>
-            {% if returning.returning_list or returning.departed_list %}
-            <div class="dark-card ts-ret-lists">
-                {% for title, items, cls in [('Key returners', returning.returning_list, 'is-in'), ('Notable departures', returning.departed_list, 'is-out')] %}
-                {% if items %}
-                <div class="ts-ret-col">
-                    <div class="ts-ret-head {{ cls }}">{{ title }}</div>
-                    {% for pl in items %}
-                    {% if pl.id %}<a class="rp-item" href="{{ player_url(pl.id, returning.prior) }}">{% else %}<span class="rp-item">{% endif %}
-                        <span class="rp-name">{{ pl.name }}</span>
-                        <span class="rp-meta">{% if pl.pos %}{{ pl.pos }} · {% endif %}{{ pl.stat }}</span>
-                    {% if pl.id %}</a>{% else %}</span>{% endif %}
-                    {% endfor %}
-                </div>
-                {% endif %}
-                {% endfor %}
-            </div>
-            {% endif %}
-        </div>
-    </section>
-    {% endif %}
-
-    {# ── Glossary: every stat this tab shows, one disclosure each. Native
-       <details>, so it opens without script and each term is findable
-       with the browser's find-in-page. #}
-    <section id="ts-gloss" class="ts-section" aria-labelledby="ts-gloss-h">
-        <div class="ts-section-top"><h3 class="ts-h3" id="ts-gloss-h">Glossary</h3></div>
-        {% set glossary = [
-            ('Percentile', 'Where this team ranks among every FBS team on a stat, from 1 to 99. Each one is oriented so higher is better: on defense and for stuff rate on offense, a low raw number earns a high percentile. Colours follow the bands in the key under the charts.'),
-            ('National rank', 'Position among all FBS teams, #1 best. The bars under the ratings fill further for a better rank.'),
-            ('Savant Rating · Net', 'Saturday Savant’s own efficiency model. Net is Offense minus Defense: the expected margin against an average FBS team on a neutral field. Garbage time, kneel-downs and overtime are excluded, and every number is adjusted for schedule strength.'),
-            ('Savant Rating · Offense and Defense', 'Opponent-adjusted points scored (Offense) and allowed (Defense) per 10 drives. For Defense, lower is better.'),
-            ('Schedule (Savant)', 'The average Net Savant Rating of the opponents played. Higher means a harder schedule.'),
-            ('SP+', 'Bill Connelly’s tempo- and opponent-adjusted rating. Overall combines Offense, Defense and Special teams into one predictive number; higher is better, except SP+ Defense, where lower is better.'),
-            ('SP+ Special teams', 'The special-teams part of SP+. Higher is better.'),
-            ('Points / points allowed', 'Points scored or allowed per game, with the national rank underneath.'),
-            ('Yards, pass yards, rush yards', 'Total, passing and rushing yards per game. The share under Yards is the part of the offense’s yardage gained through the air.'),
-            ('Yards / play', 'Total yards divided by offensive plays.'),
-            ('EPA / play', 'Expected Points Added per play: how much each play moved a team toward scoring, given the down, distance and field position before it. The best single measure of efficiency. On defense it is EPA allowed, so lower raw numbers are better.'),
-            ('Success rate', 'Share of plays that count as successful: 50% of the yards needed on 1st down, 70% on 2nd, and all of them on 3rd or 4th. Measures consistency.'),
-            ('Explosiveness', 'Average EPA on successful plays only: how big the gains are when things go right.'),
-            ('Pass and rush splits', 'EPA / play, success rate and explosiveness counted on pass plays or rush plays alone, showing whether a team wins through the air or on the ground.'),
-            ('Power success', 'Share of short-yardage situations (2nd, 3rd or 4th and 2 or fewer yards to go) converted. A test of who wins in the trenches.'),
-            ('Stuff rate', 'Share of runs stopped at or behind the line of scrimmage. High is bad for an offensive line and good for a defensive front, and the percentiles account for that.'),
-            ('Line yards / carry', 'Rushing yards credited to the offensive line, roughly the first 5 yards of each carry. Isolates line play from the running back’s contribution.'),
-            ('2nd level yards', 'Rushing yards gained 5 to 10 yards past the line of scrimmage, where linebackers are responsible.'),
-            ('Open field yards', 'Rushing yards gained more than 10 yards past the line of scrimmage: largely the running back’s speed and elusiveness.'),
-            ('Havoc rate', 'Share of opponent plays this defense disrupts with a tackle for loss, forced fumble, pass breakup or interception. Front 7 havoc counts those by linemen and linebackers, DB havoc those by the secondary.'),
-            ('Starting field position', 'Average yards a drive has to travel to score. For the offense, fewer is better. For opponents’ drives against this defense and special teams, more is better.'),
-            ('Turnover margin', 'Takeaways minus giveaways over the season, and per game. Giveaways are turnovers lost, takeaways are turnovers gained.'),
-            ('Penalties', 'Penalties per game, and the yards they cost.'),
-            ('Time of possession', 'Average minutes and seconds per game with the ball.'),
-            ('ATS record', 'Wins, losses and pushes against the closing point spread.'),
-            ('Cover rate', 'Share of decided games (pushes left out) in which the team covered the spread.'),
-            ('Cover margin', 'Average points by which the team beat (positive) or missed (negative) the closing spread.'),
-            ('Over / Under', 'Games that finished over or under the closing total.'),
-            ('ADOT', 'Average depth of target: mean air yards per pass attempt. Higher means a more vertical passing game.'),
-            ('Air share', 'Share of passing yards gained before the catch rather than after it: what the scheme and quarterback create versus the receivers.'),
-            ('YAC / rec', 'Yards after the catch per reception.'),
-            ('Deep rate', 'Share of pass attempts the play-by-play marks as thrown deep.'),
-            ('Passing heat map', 'Where passes were thrown, compared with the FBS average at the same depth and spot. Warmer cells saw more throws than average, cooler cells fewer.'),
-            ('Returning production', 'Share of last season’s production that is back on this season’s roster at the same school. Offense counts passing, rushing and receiving yards; defense counts tackles, tackles for loss, sacks, pass breakups and interceptions.'),
-        ] %}
-        <div class="ts-gloss">
-            {% for term, definition in glossary %}
-            <details class="ts-term">
-                <summary>{{ term }}</summary>
-                <p>{{ definition }}</p>
-            </details>
+    </div>
+    {% set MO = ' ' ~ T ~ ' on top, opponent below.' %}
+    {% set heads = [('Wk', 'Week', 'Week of the season the game was played.'),
+                    ('Opponent', 'Opponent', '@ is a road game, vs a neutral site. The number is the opponent’s Savant Rating rank; FCS teams have none.'),
+                    ('Result', 'Result', 'Win or loss and the final score, ' ~ T ~ '’s points first.'),
+                    ('Yards', 'Total yards', 'Offensive yards from scrimmage.' ~ MO),
+                    ('Passing', 'Passing yards', 'Yards gained through the air.' ~ MO),
+                    ('Rushing', 'Rushing yards', 'Yards on the ground. In college stats, sacks count as rushes.' ~ MO),
+                    ('3rd down', 'Third-down conversions', 'Third downs converted out of third downs faced.' ~ MO),
+                    ('TO', 'Turnovers', 'Interceptions thrown plus fumbles lost.' ~ MO),
+                    ('Poss.', 'Time of possession', 'Minutes and seconds with the ball.' ~ MO),
+                    ('Spread', 'Closing point spread', T ~ '’s line at kickoff; negative means ' ~ T ~ ' was favoured. Below: by how many points ' ~ T ~ ' covered or missed it.')] %}
+    {% if G.has_fc %}{% set heads = heads + [('Savant Fcst', 'Savant Forecast', T ~ '’s win chance and predicted margin, frozen at kickoff.'),
+                                             ('vs Fcst', 'Versus the forecast', 'Actual margin minus the predicted margin. Positive means ' ~ T ~ ' beat its forecast.')] %}{% endif %}
+    <div class="tsb-glscroll" tabindex="0" role="region" aria-label="Game log, scrolls sideways">
+    <div class="tsb-glw{{ ' has-fc' if G.has_fc }}">
+        <div class="tsb-gl h">
+            {% for h, full, desc in heads %}
+            <span class="lab tsb-th{{ ' l' if loop.index0 < 3 }}" tabindex="0" aria-describedby="tsb-tip{{ loop.index0 }}"><u>{{ h }}</u><span class="tip {{ 'l' if loop.index0 < 2 else 'r' }}" role="tooltip" id="tsb-tip{{ loop.index0 }}"><b>{{ full }}</b>{{ desc }}</span></span>
             {% endfor %}
         </div>
-    </section>
+        {% for g in G.log %}
+        <div class="tsb-gl">
+            <span class="n wk">{{ g.label }}</span>
+            <span class="opp">{% if g.logo %}<img src="{{ g.logo }}" alt="" width="22" height="22" loading="lazy">{% endif %}<span>{{ g.site ~ ' ' if g.site }}{{ g.opp }} <i>{{ ('#' ~ g.opp_rank) if g.opp_rank else 'FCS' }}</i></span></span>
+            <a class="res {{ 'w' if g.won else 'l' }}" href="/game/{{ g.id }}" aria-label="{{ 'Won' if g.won else 'Lost' }} {{ g.pf }} to {{ g.pa }}, game details">{{ 'W' if g.won else 'L' }} {{ g.pf }}–{{ g.pa }}</a>
+            {% if g.box %}{% for mv, ov in g.box %}<span class="c">{{ mv or '—' }}<i>{{ ov or '—' }}</i></span>{% endfor %}
+            {% else %}{% for _ in range(6) %}<span class="c">—</span>{% endfor %}{% endif %}
+            <span class="c">{% if g.spread is defined %}{{ 'PK' if g.spread == 0 else signed(g.spread) }}{% if g.ats == 0 %}<i>push</i>{% else %}<i class="{{ 'up' if g.ats > 0 else 'dn' }}">{{ 'covered' if g.ats > 0 else 'missed' }} {{ '%.1f'|format(g.ats|abs) }}</i>{% endif %}{% else %}—{% endif %}</span>
+            {% if G.has_fc %}
+            <span class="c">{% if g.prob is defined %}{{ g.prob }}%<i>{{ ('by %.1f'|format(g.fc_margin)) if g.fc_margin > 0 else ('lose by %.1f'|format(-g.fc_margin)) }}</i>{% else %}—{% endif %}</span>
+            <span class="c vf {{ 'up' if g.vs_fc is defined and g.vs_fc > 0 else 'dn' }}">{{ signed(g.vs_fc) if g.vs_fc is defined else '—' }}</span>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if G.next %}{% set x = G.next %}
+        <div class="tsb-gl next">
+            <span class="lab wk">{{ x.label }}</span>
+            <span class="opp">{% if x.logo %}<img src="{{ x.logo }}" alt="" width="22" height="22" loading="lazy">{% endif %}<span>{{ x.site ~ ' ' if x.site }}{{ x.opp }} <i>{{ ('#' ~ x.opp_rank) if x.opp_rank else 'FCS' }}</i></span></span>
+            <a class="res nx" href="/game/{{ x.id }}">{{ x.date or 'Next' }}</a>
+            {% for _ in range(7) %}<span></span>{% endfor %}
+            {% if G.has_fc %}<span class="c">{% if x.prob is defined %}{{ x.prob }}%<i>{{ ('by %.1f'|format(x.fc_margin)) if x.fc_margin > 0 else ('lose by %.1f'|format(-x.fc_margin)) }}</i>{% endif %}</span><span></span>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    </div>
+    <p class="tsb-foot">Each box column: {{ T }} on top, opponent below. Spread is {{ T }}’s closing line.{% if G.has_fc %} Savant Fcst is {{ T }}’s win chance and margin, frozen at kickoff.{% endif %} Opponent numbers are Savant Rating ranks.</p>
+</section>
+{% endif %}
 
+{# ── Pass locations: heat map plus four figures, each side ───────────── #}
+{% if has_pass %}
+{% macro heat(p) %}
+<div class="tsb-hwrap">
+    <div class="tsb-hticks" aria-hidden="true">{% for t in p.heat.ticks %}<span style="top: {{ '%.1f'|format(100 * (40 - t) / 50) }}%">{{ 'LoS' if t == 0 else t }}</span>{% endfor %}</div>
+    <div class="tsb-hcol">
+        <div class="tsb-heat" role="img" aria-label="Pass locations by depth and direction, compared with the FBS average">
+            <div class="bl">{% for row in p.heat.rows %}{% for c in row.cells %}<i style="background: rgba({{ '244,33,46' if c.v > 0 else '28,156,240' }},{{ '%.3f'|format(0.86 * (c.v|abs) ** 0.7) }})"></i>{% endfor %}{% endfor %}</div>
+            <span class="los"></span><span class="v1"></span><span class="v2"></span>
+        </div>
+        <div class="tsb-hdirs" aria-hidden="true"><span>Left</span><span>Middle</span><span>Right</span></div>
+    </div>
+</div>
+{% endmacro %}
+{% macro pass_side(title, p, what) %}
+<div class="tsb-ps">
+    <div class="tsb-ps-top"><h3 class="tsb-h3">{{ title }}</h3><span>{{ p.heat.total }} located throws</span></div>
+    <div class="tsb-pb">
+        {% if p.heat %}{{ heat(p) }}{% endif %}
+        <div class="tsb-tiles two">
+            <div class="tsb-tl"><b>Depth of target</b><strong class="n">{{ p.adot }}</strong><span>air yards per throw</span></div>
+            <div class="tsb-tl"><b>Completion</b><strong class="n">{{ p.comp_pct }}%</strong><span>{{ p.completions }} of {{ p.attempts }}</span></div>
+            <div class="tsb-tl"><b>YAC / catch</b><strong class="n">{{ p.yac_avg }}</strong><span>yards after the catch</span></div>
+            <div class="tsb-tl"><b>Deep rate</b><strong class="n">{{ p.deep_rate }}%</strong><span>thrown 20+ yards</span></div>
+        </div>
+    </div>
+</div>
+{% endmacro %}
+<section id="tsb-loc" class="tsb-card" aria-labelledby="tsb-loc-h">
+    <h2 class="tsb-h2" id="tsb-loc-h">Pass locations</h2>
+    <div class="tsb-loc">
+        {% if passing_profile.offense %}{{ pass_side(T ~ ' throwing', passing_profile.offense) }}{% endif %}
+        {% if passing_profile.defense %}{{ pass_side('Opponents throwing', passing_profile.defense) }}{% endif %}
+    </div>
+    <p class="tsb-legend"><span><i class="hot" aria-hidden="true"></i>more often than the FBS average</span><span><i class="cold" aria-hidden="true"></i>less often</span><span>Air yards up the side; line of scrimmage marked.</span></p>
+</section>
+{% endif %}
+
+{# ── Returning production ─────────────────────────────────────────────── #}
+{% if returning %}
+<section id="tsb-ret" class="tsb-card" aria-labelledby="tsb-ret-h">
+    <div class="tsb-card-top"><h2 class="tsb-h2" id="tsb-ret-h">Returning production</h2><span>share of {{ returning.prior }} production back</span></div>
+    <div class="tsb-ret">
+        <div>
+            {% for label, pct, rank in (('Offense', returning.off_pct, returning.off_rank), ('Defense', returning.def_pct, returning.def_rank), ('Overall', returning.overall_pct, returning.overall_rank)) %}
+            <div class="tsb-rt"><span>{{ label }}</span><span class="n">{{ ('%s%%'|format(pct)) if pct is not none else '—' }}</span>
+                {% if rank and returning.n %}{% set p = ((1 - (rank - 1) / ([returning.n, 2]|max - 1)) * 100)|round|int %}{{ bar(dict(pct=p, pord=ord_(p), ord=ord_(rank), n=returning.n)) }}{% else %}<span></span>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% for title, items, cls in [('Key returners', returning.returning_list, 'in'), ('Notable departures', returning.departed_list, 'out')] %}
+        <div class="tsb-retcol">
+            <div class="lab {{ cls }}">{{ title }}</div>
+            {% for pl in items %}
+            {% if pl.id %}<a href="{{ player_url(pl.id, returning.prior) }}">{% else %}<span class="pl">{% endif %}<span class="nm">{{ pl.name }}</span><span class="n mt">{% if pl.pos %}{{ pl.pos }} · {% endif %}{{ pl.stat }}</span>{% if pl.id %}</a>{% else %}</span>{% endif %}
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{# ── Glossary, grouped like the page and only the terms this tab shows ── #}
+{% set gloss = [
+    ('Reading the numbers', [
+        ('Percentile', 'The number on each bar: where ' ~ T ~ ' ranks among all FBS teams on that stat, 100 best and 0 last. Every stat is turned so higher is better, so where a low raw number is good, such as points allowed or stuff rate, it earns a high percentile. Bars run from blue (low) through grey to red (high).'),
+        ('Rank', 'Position among all FBS teams, 1st best. Used in the ratings and beside each opponent in the game log.'),
+        ('FBS avg', 'The average of all FBS teams on that stat, offense or defense, for the season.')]),
+    ('Ratings', [
+        ('Savant Rating', 'Saturday Savant’s efficiency model. The overall number is offense minus defense: the expected margin against an average FBS team on a neutral field. Garbage time, kneel-downs and overtime are left out, and every number is adjusted for schedule strength.'),
+        ('Savant offense and defense', 'Opponent-adjusted points scored and allowed per 10 drives. For defense, lower is better.'),
+        ('Schedule', 'The average overall Savant Rating of the opponents played. Higher means a harder schedule.'),
+        ('SP+', 'Bill Connelly’s tempo- and opponent-adjusted rating. The overall number combines offense, defense and special teams; higher is better, except defense, where lower is better.'),
+        ('SP+ special teams', 'The special-teams part of SP+. Higher is better.')]),
+    ('Overall', [
+        ('Yards / play', 'Total yards divided by offensive plays.'),
+        ('EPA / play', 'Expected Points Added per play: how much each play moved a team toward scoring, given the down, distance and field position before it. On defense it is EPA allowed.'),
+        ('Success rate', 'Share of plays that gain 50% of the yards needed on 1st down, 70% on 2nd, or all of them on 3rd and 4th. Measures consistency.'),
+        ('Explosiveness', 'Average EPA on successful plays only: how big the gains are when things go right.')]),
+    ('Passing', [
+        ('Yards / attempt', 'Net passing yards per pass attempt.'),
+        ('Sacks / game', 'Sacks taken by the offense, sacks made by the defense.'),
+        ('EPA, success rate and explosiveness on passes', 'The same three measures as in Overall, counted on pass plays alone.')]),
+    ('Rushing', [
+        ('Yards / carry', 'Rushing yards per carry. In college stats sacks count as rushes, which pulls it down.'),
+        ('EPA, success rate and explosiveness on rushes', 'The same three measures as in Overall, counted on rush plays alone.')]),
+    ('Line play and havoc', [
+        ('Line yards / carry', 'Rushing yards credited to the offensive line, roughly the first 5 yards of each carry.'),
+        ('2nd-level yards / carry', 'Rushing yards gained 5 to 10 yards past the line of scrimmage, where linebackers are responsible.'),
+        ('Open-field yards / carry', 'Rushing yards gained more than 10 yards past the line: largely the running back’s speed and elusiveness.'),
+        ('Stuff rate', 'Share of runs stopped at or behind the line of scrimmage. Bad for an offensive line, good for a defensive front.'),
+        ('Power success', 'Share of short-yardage situations (2nd, 3rd or 4th and 2 or fewer yards to go) converted.'),
+        ('Tackles for loss / game', 'Allowed by the offense, made by the defense.'),
+        ('Havoc rate', 'Share of opponent plays the defense disrupts with a tackle for loss, forced fumble, pass breakup or interception. Front-seven havoc counts those by linemen and linebackers, DB havoc those by the secondary.')]),
+    ('Situational', [
+        ('Trips inside the 40', 'Drives that reach the opponent’s 40-yard line. Points per trip is how much those drives score on average.'),
+        ('EPA on standard and passing downs', 'EPA per play on standard downs (1st down, 2nd and 7 or less, 3rd or 4th and 4 or less) and on passing downs (everything else).')]),
+    ('Turnovers and penalties', [
+        ('Turnover margin', 'Takeaways minus giveaways over the season. It already counts both teams, so it has no opponents’ column.')]),
+    ('Field position and special teams', [
+        ('Drive start, yards to go', 'Average yards a drive has to travel to score. Fewer is better for ' ~ T ~ '’s offense, more is better against its defense.'),
+        ('Return averages', 'Yards per kickoff return and per punt return. On the opponents’ side, what ' ~ T ~ '’s coverage units allowed.')]),
+    ('Results', [
+        ('Against the spread', 'Wins, losses and pushes against the closing point spread. Cover margin is the average number of points by which ' ~ T ~ ' beat or missed it.'),
+        ('Over / under', 'Games that finished over or under the closing total.'),
+        ('vs Savant Forecast', 'Actual margin minus the margin the Savant Forecast predicted at kickoff. Positive means ' ~ T ~ ' beat its forecast.')]),
+    ('Pass locations', [
+        ('Heat map', 'Where passes were thrown, compared with the FBS average at the same depth and spot. Red cells saw more throws than average, blue cells fewer.'),
+        ('Depth of target', 'Average air yards per pass attempt. Higher means a more vertical passing game.'),
+        ('YAC / catch', 'Yards after the catch per reception.'),
+        ('Deep rate', 'Share of pass attempts the play-by-play marks as thrown deep.')]),
+    ('Returning production', [
+        ('Returning production', 'Share of last season’s production back on this season’s roster. Offense counts passing, rushing and receiving yards; defense counts tackles, tackles for loss, sacks, pass breakups and interceptions.')]),
+] %}
+<details id="tsb-gl" class="tsb-card tsb-gls">
+    <summary><h2 class="tsb-h2">Glossary</h2><span class="gct">{{ gloss|map(attribute=1)|map('length')|sum }} terms<span class="pm" aria-hidden="true"></span></span></summary>
+    <div class="tsb-glb">
+        {% for group, terms in gloss %}
+        <div class="tsb-gg"><h3>{{ group }}</h3><dl>{% for t, d in terms %}<div><dt>{{ t }}</dt><dd>{{ d }}</dd></div>{% endfor %}</dl></div>
+        {% endfor %}
+    </div>
+</details>
 </div>
