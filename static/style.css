@@ -6439,23 +6439,28 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
     text-wrap: balance;
     text-shadow: 0 1px 6px rgba(0,0,0,0.75);
 }
+/* White on a near-opaque pill so the team's wash can't bleed into it; the
+   '#' carries the accent at full strength (it was dimmed, which read as grey
+   at this size). */
 .tc-rank {
     position: absolute;
-    top: 8px;
-    right: 8px;
-    min-width: 30px;
-    padding: 2px 7px;
+    top: 10px;
+    right: 10px;
+    min-width: 40px;
+    padding: 3px 10px;
     border-radius: var(--r-pill);
-    background: rgba(0,0,0,0.62);
-    border: 1px solid rgba(28,156,240,0.5);
-    color: #9ad4ff;
+    background: rgba(5,7,11,0.86);
+    border: 1px solid rgba(92,186,248,0.7);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    color: #fff;
+    text-align: center;
     font-family: var(--font-display); font-stretch: var(--display-stretch);
     font-weight: 800;
-    font-size: 0.75rem;
-    line-height: 1.4;
+    font-size: 0.9375rem;
+    line-height: 1.35;
     font-variant-numeric: proportional-nums;
 }
-.tc-rank::before { content: '#'; opacity: 0.75; }
+.tc-rank::before { content: '#'; color: #5cbaf8; margin-right: 1px; }
 
 @media (max-width: 1199.98px) { .tc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 767.98px) {
@@ -6468,6 +6473,8 @@ a.rvs-row:active { background: rgba(255,255,255,.07); }
     .tc-card { min-height: 136px; padding: 22px 10px 14px; gap: 10px; }
     .tc-logo, .tc-logo img { height: 52px; }
     .tc-logo img { width: 52px; }
+    /* 15px met a two-digit rank against the logo's corner on these cards */
+    .tc-rank { top: 8px; right: 8px; min-width: 34px; padding: 2px 8px; font-size: 0.8125rem; }
 }
 /* Touch: no hover lift to get stuck on; the press still answers. */
 @media (hover: none) {
