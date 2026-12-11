@@ -396,3 +396,16 @@ QUALIFIES = {
     'WR': lambda s: _n(s, 'receptions') >= 1,
     'TE': lambda s: _n(s, 'receptions') >= 1,
 }
+
+
+def game_context(team, home, away, home_pts, away_pts):
+    """(home_away, opponent, result) for team from its games row: 'W 31-21', the
+    higher score first. None when the team isn't in the row or it has no score.
+    The games row is the authority: player logs can keep a home/away flip CFBD
+    later corrected (the 2026 Big Ten title game)."""
+    if home_pts is None or away_pts is None or team not in (home, away):
+        return None
+    side, opp = ('home', away) if team == home else ('away', home)
+    mine, theirs = (home_pts, away_pts) if side == 'home' else (away_pts, home_pts)
+    wl = 'W' if mine > theirs else 'L' if mine < theirs else 'T'
+    return side, opp, f'{wl} {max(mine, theirs)}-{min(mine, theirs)}'

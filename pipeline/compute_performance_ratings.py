@@ -28,7 +28,7 @@ from psycopg2.extras import execute_values
 from dotenv import load_dotenv
 
 from lib.performance import (QUALIFIES, attribute, box_stats, dedupe, timeline, parse_scoring_play, player_key,
-                             raw_points, to_rating)
+                             raw_points, to_rating, game_context)
 from lib.season_util import current_cfb_season
 
 # The environment wins over .env (see the override footgun in the pipeline notes).
@@ -75,7 +75,7 @@ def stat_line(pos, s):
 
 def load(cur, season):
     """(games {id: row}, by_game {game_id: [player-game dicts]}, skipped count)."""
-    cur.execute('''SELECT id, home_team, away_team, start_date, week, season_type
+    cur.execute('''SELECT id, home_team, away_team, start_date, week, season_type, home_points, away_points
                      FROM games WHERE season = %s AND completed = 1''', (season,))
     games = {r[0]: r for r in cur.fetchall()}
     cur.execute('''SELECT l.player_id, p.first_name, p.last_name, p.position, p.active_2026, l.log
@@ -124,7 +124,7 @@ def compute(conn, season):
 
 
 def _rate_game(game, players, summary, rows, audit, unmatched):
-    gid, home, away, start, week, stype = game
+    gid, home, away, start, week, stype, home_pts, away_pts = game
     # The game's box score is the stat source; the stored log is the fallback
     # for the few players it lists under another id (see lib/performance.py).
     box = box_stats(summary)
@@ -151,10 +151,13 @@ def _rate_game(game, players, summary, rows, audit, unmatched):
             audit['INT matched'] += len(mo['int_m'])
         raw = raw_points(p['pos'], s, mo['td_m'], mo['int_m'])
         e = p['entry']
+        ctx = game_context(p['team'], home, away, home_pts, away_pts)
+        audit['side and result from games row' if ctx else 'side and result from game log'] += 1
+        side, opp, result = ctx or (e.get('home_away'), e.get('opponent'), e.get('result'))
         rows.append({
             'player_id': p['pid'], 'game_id': gid, 'game_date': start, 'week': week, 'season_type': stype,
-            'team': p['team'], 'opponent': e.get('opponent'), 'home_away': e.get('home_away'),
-            'result': e.get('result'), 'pos': p['pos'], 'raw': round(raw, 2),
+            'team': p['team'], 'opponent': opp, 'home_away': side,
+            'result': result, 'pos': p['pos'], 'raw': round(raw, 2),
             'rating': to_rating(p['pos'], raw), 'tag': mo.get('tag'), 'line': stat_line(p['pos'], s),
             'qualified': QUALIFIES[p['pos']](s), 'name': p['name']})
     for sp in summary.get('scoringPlays') or []:

@@ -9,7 +9,8 @@ if ROOT not in _sys.path:
     _sys.path.insert(0, ROOT)
 
 from lib.performance import (parse_scoring_play, interception_passer, name_key, same_person, player_key,
-                             minutes_left, moment_weight, raw_points, to_rating, QUALIFIES)
+                             minutes_left, moment_weight, raw_points, to_rating, QUALIFIES,
+                             game_context)
 
 # ── scoring-play text, both ESPN formats ─────────────────────────────────────
 assert parse_scoring_play('B. Pribula pass to X. Brown for 45 yds, for a TD (W. Bettridge KICK)') == \
@@ -245,5 +246,13 @@ assert box_stats({}) == {}
 
 # No summary at all (or one without plays): nothing attributed, no crash.
 assert attribute({}, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1)], 'Home U') == {}
+
+# ── side, opponent and result come from the games row, never the player's log ─
+# (logs of the 2026 Big Ten title game kept CFBD's flipped sides: Indiana "L 31-21")
+assert game_context('Indiana', 'Indiana', 'UCLA', 31, 21) == ('home', 'UCLA', 'W 31-21')
+assert game_context('UCLA', 'Indiana', 'UCLA', 31, 21) == ('away', 'Indiana', 'L 31-21')
+assert game_context('Rice', 'Florida Atlantic', 'Rice', 51, 49) == ('away', 'Florida Atlantic', 'L 51-49')
+assert game_context('Nobody', 'Indiana', 'UCLA', 31, 21) is None
+assert game_context('Indiana', 'Indiana', 'UCLA', None, None) is None
 
 print('performance ratings: ok')
