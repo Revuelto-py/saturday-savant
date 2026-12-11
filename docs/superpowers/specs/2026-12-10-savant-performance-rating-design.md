@@ -141,7 +141,7 @@ from 2026 qualifying games:
 - median → 5.0
 - 90th percentile → 7.5
 - 99th percentile → 9.0
-- 99.8th percentile → 10.0, capped
+- the season's best game → 10.0, capped (changed from the 99.8th percentile during calibration: that left ~14 WR games tied at 10.0)
 
 Qualifying games: QB ≥ 10 attempts, RB ≥ 6 touches, WR/TE ≥ 1 reception.
 Non-qualifying games are still rated on the same curve; they just don't set

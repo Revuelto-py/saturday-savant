@@ -368,13 +368,15 @@ def raw_points(pos, stats, td_m, int_m):
 
 # ── points -> 0-10 ───────────────────────────────────────────────────────────
 # (raw, rating) per position: the median qualifying 2026 game -> 5.0, 90th
-# percentile -> 7.5, 99th -> 9.0, 99.8th -> 10.0. Frozen: a later game never
-# moves an earlier rating. Set from `compute_performance_ratings.py --calibrate`.
-ANCHORS = {
-    'QB': [(10.0, 5.0), (20.0, 7.5), (30.0, 9.0), (36.0, 10.0)],
-    'RB': [(5.0, 5.0), (12.0, 7.5), (20.0, 9.0), (26.0, 10.0)],
-    'WR': [(4.0, 5.0), (12.0, 7.5), (20.0, 9.0), (26.0, 10.0)],
-    'TE': [(3.0, 5.0), (9.0, 7.5), (16.0, 9.0), (21.0, 10.0)],
+# percentile -> 7.5, 99th -> 9.0, and the season's best game -> 10.0, so the
+# top 1% spreads over 9-10 instead of tying at 10. Frozen: a later game never
+# moves an earlier rating, and one better than 2026's best caps at 10.0.
+# Set from `compute_performance_ratings.py --calibrate`.
+ANCHORS = {   # calibrated 2026-12-10 on 2026 games through the conference title games
+    'QB': [(12.2, 5.0), (28.2, 7.5), (41.9, 9.0), (58.9, 10.0)],  # n=1786
+    'RB': [(6.8, 5.0), (19.4, 7.5), (35.7, 9.0), (57.8, 10.0)],   # n=3259
+    'WR': [(4.8, 5.0), (16.3, 7.5), (30.2, 9.0), (51.7, 10.0)],   # n=7022
+    'TE': [(2.8, 5.0), (10.6, 7.5), (20.8, 9.0), (36.4, 10.0)],   # n=2630
 }
 
 

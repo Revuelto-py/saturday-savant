@@ -193,7 +193,7 @@ def calibrate(rows):
     for pos in ('QB', 'RB', 'WR', 'TE'):
         q = sorted(r['raw'] for r in rows if r['pos'] == pos and r['qualified'])
         pick = lambda p: round(q[min(len(q) - 1, int(p * len(q)))], 1)
-        print(f"    '{pos}': [({pick(.5)}, 5.0), ({pick(.9)}, 7.5), ({pick(.99)}, 9.0), ({pick(.998)}, 10.0)],"
+        print(f"    '{pos}': [({pick(.5)}, 5.0), ({pick(.9)}, 7.5), ({pick(.99)}, 9.0), ({round(q[-1], 1)}, 10.0)],"
               f"  # n={len(q)}")
 
 
