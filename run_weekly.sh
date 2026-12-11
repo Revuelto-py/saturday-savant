@@ -60,8 +60,9 @@ $PY pipeline/apply_week_zero.py || note_fail "week 0 pass failed — weeks uncha
 # Runs after the week-0 pass because it reads `games.week` for each entry.
 echo "── [3/23] player game logs, active season (backfill_game_logs) ──"
 $PY backfill/backfill_game_logs.py --current || note_fail "game-log refresh failed — logs rebuild lazily, continuing"
-# Every player with FBS stats should now have a log (the 2026-11-28 wipe).
-$PY tools/check_game_logs.py || note_fail "players with FBS stats but no game log — see the list above"
+# Every player with FBS stats should now have a log (the 2026-11-28 wipe), and
+# every entry should match its games row (the 2026-12-06 title-game flip).
+$PY tools/check_game_logs.py || note_fail "game-log check failed (missing logs or entries off their games row) — see the list above"
 echo "── [4/23] team stats (fetch_team_stats) ──"
 $PY pipeline/fetch_team_stats.py
 echo "── [5/23] advanced team stats (fetch_advanced) ──"

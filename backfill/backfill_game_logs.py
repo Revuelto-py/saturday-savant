@@ -35,7 +35,9 @@ import psycopg2
 from psycopg2.extras import execute_values
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(ROOT, '.env'), override=True)
+from lib.performance import game_context
+
+load_dotenv(os.path.join(ROOT, '.env'))
 
 # CFBD (category, stat type) -> template stat key
 STAT_MAP = {
@@ -208,6 +210,39 @@ def backfill_season(apis, cur, conn, season):
     conn.commit()
     print(f"{season}: logs for {len(rows)} players "
           f"({len(week_rows)} week-fetches)", flush=True)
+    sync_context(cur, conn, season, meta)
+
+
+def sync_context(cur, conn, season, meta):
+    """Bring every stored entry's side, opponent and result back to its games row.
+
+    The upsert above replaces a log only when its own is longer, so an entry
+    keeps whatever its games row said when it was written. On 2026-12-06 the
+    player page's ESPN rescan stored 18 Big Ten title-game entries while that
+    row still had UCLA at home with Indiana's 31 points; fetch_scores fixed the
+    row that evening, the backfill skipped those 18 logs (not longer), and
+    Indiana players kept a loss. The games row is the authority (game_context),
+    so each run re-derives these fields in place. updated_at is left alone: the
+    player page reads it to decide whether a log still lacks the latest game."""
+    cur.execute('SELECT player_id, log FROM player_game_logs WHERE season = %s',
+                (season,))
+    fixed = []
+    for pid, log in cur.fetchall():
+        entries = json.loads(log or '[]')
+        changed = False
+        for e in entries:
+            m = meta.get(e.get('game_id'))
+            ctx = m and game_context(e.get('team'), m[3], m[4], m[5], m[6])
+            if ctx and (e.get('home_away'), e.get('opponent'), e.get('result')) != ctx:
+                e['home_away'], e['opponent'], e['result'] = ctx
+                e['opp_logo'] = (m[10] if ctx[0] == 'home' else m[9]) or ''
+                changed = True
+        if changed:
+            fixed.append((json.dumps(entries), pid, season))
+    cur.executemany('UPDATE player_game_logs SET log = %s '
+                    'WHERE player_id = %s AND season = %s', fixed)
+    conn.commit()
+    print(f"{season}: {len(fixed)} logs re-synced to their games rows", flush=True)
 
 
 def run():
