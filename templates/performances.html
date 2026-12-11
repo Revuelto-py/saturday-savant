@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% set _view_label = 'Top Games' if view == 'games' else 'Rankings' %}
+{% block title %}Savant Performance Ratings · {{ _view_label }} · Saturday Savant{% endblock %}
+{% block og_title %}Savant Performance Ratings · {{ _view_label }} · Saturday Savant{% endblock %}
+{% block og_description %}Every {{ season }} college football quarterback, running back, receiver and tight end game rated 0 to 10: the best single games, season rankings, and exactly how each score was built.{% endblock %}
+
+{% set CHEV %}<span class="pf-chev" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></span>{% endset %}
+
+{# The coloured top of a card: cutout seated on the band, name, team, the figure. #}
+{% macro band(r, rank, i, fig, under) -%}
+<div class="pf-band">
+    {%- if r.shot %}<img class="pf-cut" src="{{ r.shot }}" alt="" width="190" height="138" decoding="async" loading="{{ 'eager' if i < 4 else 'lazy' }}" onerror="this.onerror=null;this.src='{{ r.shot_full }}'">
+    {%- else %}<span class="pf-cut is-ini" aria-hidden="true">{{ r.ini }}</span>{% endif %}
+    <div class="pf-id">
+        <div class="pf-rk">No. {{ rank }}</div>
+        <h2 class="pf-name"><a href="/player/{{ r.pid }}">{{ r.name }}</a></h2>
+        <div class="pf-team"><span class="pf-pos">{{ r.pos }}</span>{% if r.logo %}<img class="pf-logo" src="{{ r.logo }}" alt="" width="16" height="16" loading="lazy">{% endif %}<span class="pf-tn">{{ r.team }}</span></div>
+        <div class="pf-figrow"><span class="pf-fig">{{ fig }}</span><span class="pf-under">{{ under }}</span></div>
+    </div>
+</div>
+{%- endmacro %}
+
+{% macro wl(x) %}<span class="{{ 'pf-w' if x == 'W' else 'pf-l' }}">{{ x }}</span>{% endmacro %}
+
+{% block content %}
+<div class="page-wrapper pf-page">
+
+<header class="pf-head">
+    <div class="pf-titlerow">
+        <h1 class="pf-h1">Savant Performance Ratings</h1>
+        <nav class="pf-mode" aria-label="View">
+            <a href="{{ q_for(view='games') }}" {{ 'aria-current=page' if view == 'games' }}>Top games</a>
+            <a href="{{ q_for(view='rankings') }}" {{ 'aria-current=page' if view == 'rankings' }}>Rankings</a>
+        </nav>
+    </div>
+    <p class="pf-intro">How well a quarterback, running back, receiver or tight end played in one game, on a 0–10 scale set by every {{ season }} game at the position: 5.0 is a typical game, 10.0 the season's best. <a href="#scoring">How it's scored</a></p>
+    <div class="pf-filters">
+        <nav class="pf-cats" aria-label="Position">
+            {% for v, label in [('all', 'All'), ('QB', 'QB'), ('RB', 'RB'), ('WR', 'WR'), ('TE', 'TE')] %}
+            <a href="{{ q_for(pos=v) }}" {{ 'aria-current=page' if pos == v }}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        <nav class="pf-seg" aria-label="Time window">
+            {% for v, label in [('7', '7 days'), ('30', '30 days'), ('season', 'Season')] %}
+            <a href="{{ q_for(window=v) }}" {{ 'aria-current=page' if win == v }}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+    </div>
+    {% if meta %}<p class="pf-meta">{{ meta }}</p>{% endif %}
+</header>
+
+<div class="pf-layout">
+<div class="pf-list">
+{% if not rows %}
+    <div class="pf-empty">
+        <p>No {{ {'QB': 'quarterback ', 'RB': 'running back ', 'WR': 'receiver ', 'TE': 'tight end '}.get(pos, '') }}games rated {{ 'in the last ' ~ win ~ ' days' if win != 'season' else 'this season' }}.</p>
+        {% if win != 'season' %}<a class="pf-bgo" href="{{ q_for(window='season') }}">See the whole season</a>{% endif %}
+    </div>
+{% else %}
+<div class="pf-grid">
+{% for r in rows %}
+{% set i = loop.index0 %}
+{% if view == 'games' %}
+{% set rating = '%.1f' | format(r.rating) %}
+<div class="pf-pc">
+<article class="pf-card" style="background: {{ r.grad }}">
+    <button type="button" class="pf-hit" aria-expanded="false" aria-controls="pf-bd-{{ i }}" aria-label="How {{ r.name }} scored {{ rating }}"></button>
+    {{ band(r, loop.index, i, rating, r.tier) }}
+    <div class="pf-panel">
+        <span class="pf-trk"><i style="{{ r.bar }}"></i></span>
+        <p class="pf-line">{{ r.line }}</p>
+        <div class="pf-foot"><span>{{ r.opp }}, {{ wl(r.wl) }} {{ r.score }}, {{ r.when }}</span>{% if r.tag %}<span class="pf-tag{{ ' is-gw' if r.tag == 'Game-winner' }}">{{ r.tag }}</span>{% endif %}{{ CHEV }}</div>
+    </div>
+</article>
+</div>
+<section class="pf-bd {{ 'at-r' if i % 2 else 'at-l' }}" id="pf-bd-{{ i }}" aria-label="How {{ r.name }} scored {{ rating }}" hidden>
+    <div class="pf-bcols">
+        <div>
+            <h3 class="pf-bh">Points from the box score</h3>
+            <table class="pf-bt">
+                <tbody>{% for it in r.bd['items'] %}<tr><th scope="row">{{ it.label }}<span class="pf-bdet">{{ it.detail }}</span></th><td{% if it.neg %} class="is-neg"{% endif %}>{{ it.pts }}</td></tr>{% endfor %}</tbody>
+                <tfoot><tr><th scope="row">Points</th><td>{{ r.bd.total }}</td></tr></tfoot>
+            </table>
+        </div>
+        <div>
+            <h3 class="pf-bh">When it happened</h3>
+            {% if r.bd.plays %}<ul class="pf-bpl">{% for p in r.bd.plays %}<li><span class="pf-wx {{ p.cls }}">{{ p.w }}</span><span><b>{{ p.kind }}</b> {{ p.when }}{{ ', ' ~ p.sit if p.sit }}</span>{% if p.tag %}<span class="pf-tag{{ ' is-gw' if p.tag == 'Game-winner' }}">{{ p.tag }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+            {% if r.bd.note %}<p class="pf-bnote">{{ r.bd.note }}</p>{% endif %}
+        </div>
+        <div>
+            <h3 class="pf-bh">On the {{ r.bd.pos_name }} scale</h3>
+            <div class="pf-bsc">{% for c in r.bd.cells %}<div class="pf-bcell{{ ' is-on' if c.on }}"><b>{{ c.y }}</b><span>{{ c.x }}</span><span>{{ c.label }}</span></div>{% endfor %}</div>
+            <p class="pf-bsent">{{ r.bd.sentence }}</p>
+            <a class="pf-bgo" href="/game/{{ r.gid }}">Game page: {{ r.go }}</a>
+        </div>
+    </div>
+</section>
+{% else %}
+<div class="pf-pc">
+<article class="pf-card" style="background: {{ r.grad }}">
+    <button type="button" class="pf-hit" aria-expanded="false" aria-controls="pf-bd-{{ i }}" aria-label="How {{ r.name }}'s {{ r.total }} adds up"></button>
+    {{ band(r, loop.index, i, r.total, 'points') }}
+    <div class="pf-panel">
+        <div class="pf-avg"><span>{{ r.games }}, {{ r.avg }} a game</span><span class="pf-trk"><i style="{{ r.bar }}"></i></span></div>
+        <div class="pf-foot"><span>Best: <b>{{ '%.1f' | format(r.best.rating) }}</b> {{ r.best.opp }}, {{ r.best.date }}</span>{{ CHEV }}</div>
+    </div>
+</article>
+</div>
+<section class="pf-bd {{ 'at-r' if i % 2 else 'at-l' }}" id="pf-bd-{{ i }}" aria-label="How {{ r.name }}'s {{ r.total }} adds up" hidden>
+    <h3 class="pf-bh">How {{ r.total }} adds up</h3>
+    <p class="pf-bnote pf-bnote-top">{{ r.games }}, each rated 0 to 10, added together.</p>
+    <table class="pf-gt">
+        <tbody>{% for g in r.gl %}<tr><td class="pf-gt-wk">{{ g.when }}</td><td><a href="/game/{{ g.gid }}">{{ g.opp }}</a>, {{ wl(g.wl) }} {{ g.score }}</td><td class="pf-gt-bar"><span class="pf-trk"><i style="{{ g.bar }}"></i></span></td><td class="pf-gt-r">{{ '%.1f' | format(g.rating) }}</td></tr>{% endfor %}</tbody>
+        <tfoot><tr><td colspan="3">Total</td><td class="pf-gt-r">{{ r.total }}</td></tr></tfoot>
+    </table>
+</section>
+{% endif %}
+{% endfor %}
+</div>
+{% endif %}
+</div>
+
+<aside id="scoring" class="pf-rail" aria-labelledby="pf-scoring-h">
+    <h2 id="pf-scoring-h" class="pf-rail-h">How it's scored</h2>
+    <h3 class="pf-rail-sub">Points from the box score</h3>
+    <table class="pf-pt"><tbody>
+        <tr><th scope="row">Rushing or receiving touchdown</th><td>+6</td></tr>
+        <tr><th scope="row">Passing touchdown</th><td>+4</td></tr>
+        <tr><th scope="row">Rushing or receiving yard</th><td>+0.1</td></tr>
+        <tr><th scope="row">Passing yard</th><td>+0.04</td></tr>
+        <tr><th scope="row">Catch</th><td>+0.5</td></tr>
+        <tr><th scope="row">Incompletion</th><td>−0.25</td></tr>
+        <tr><th scope="row">Interception thrown</th><td>−3</td></tr>
+        <tr><th scope="row">Fumble lost</th><td>−2</td></tr>
+        <tr><th scope="row">Carry, running backs only</th><td>−0.15</td></tr>
+    </tbody></table>
+    <h3 class="pf-rail-sub">When it happened</h3>
+    <p class="pf-rail-p">Each touchdown and interception is multiplied by the score and clock before the play.</p>
+    <dl class="pf-key">
+        <dt>×2</dt><dd>Ties the game or takes the lead, within 8 points in the last 8 minutes or overtime</dd>
+        <dt>×1.5</dt><dd>Any other one in that window</dd>
+        <dt>×0.5</dt><dd>Garbage time: a margin of 31+ at the half, 20+ entering the fourth, 12+ with 5 minutes left</dd>
+        <dt>×1</dt><dd>Everything else</dd>
+    </dl>
+    <p class="pf-rail-p"><span class="pf-tag is-gw">Game-winner</span> the winning team's last go-ahead score, in the fourth quarter or overtime. <b>Go-ahead</b> and <b>Tying</b> mark other late scores that took the lead or tied it.</p>
+    <h3 class="pf-rail-sub">The 0–10 scale</h3>
+    <dl class="pf-key">
+        <dt>10.0</dt><dd>The season's best game at the position</dd>
+        <dt>9.0</dt><dd>Top 1% of games</dd>
+        <dt>7.5</dt><dd>Top 10%</dd>
+        <dt>5.0</dt><dd>A typical game, the median</dd>
+    </dl>
+    <p class="pf-rail-p">Each position has its own curve, set from every {{ season }} game with real volume: quarterbacks with 10+ attempts, running backs with 6+ touches, receivers and tight ends with a catch.</p>
+    {% if n_season %}<p class="pf-rail-fine">Stats come from ESPN box scores. In {{ n_unreconciled }} of {{ n_season }} games ESPN's scoring plays don't add up to the final, so those games' touchdowns and interceptions all count ×1 and carry no tag.</p>{% endif %}
+</aside>
+</div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* One breakdown open at a time, right under its card. */
+document.addEventListener('click', function (e) {
+    var b = e.target.closest('.pf-hit');
+    if (!b) return;
+    var wasOpen = b.getAttribute('aria-expanded') === 'true';
+    document.querySelectorAll('.pf-hit[aria-expanded="true"]').forEach(function (x) {
+        x.setAttribute('aria-expanded', 'false');
+        x.closest('.pf-pc').classList.remove('is-open');
+        document.getElementById(x.getAttribute('aria-controls')).hidden = true;
+    });
+    if (wasOpen) return;
+    b.setAttribute('aria-expanded', 'true');
+    b.closest('.pf-pc').classList.add('is-open');
+    document.getElementById(b.getAttribute('aria-controls')).hidden = false;
+});
+</script>
+{% endblock %}

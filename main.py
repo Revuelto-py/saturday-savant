@@ -14735,6 +14735,157 @@ def canonical_url():
     return f"{site_origin()}{request.path}"
 
 
+# ── /performances: Savant Player Performance Ratings ─────────────────────
+# One QB, RB, WR or TE game on a 0-10 scale (lib/performance.py), from
+# player_game_ratings, which the weekly pipeline fills. The scale's anchors were
+# calibrated on 2026 and the ratings exist for 2026 only.
+PERF_SEASON = 2026
+PERF_POS = ('all', 'QB', 'RB', 'WR', 'TE')
+PERF_WINDOWS = {'7': 7, '30': 30, 'season': None}
+PERF_DEFAULTS = {'view': 'games', 'pos': 'all', 'window': 'season'}
+PERF_LIMIT = 50
+
+
+def _perf_deep(hex_color, t, cap):
+    """shade(hex_color, t), taken deeper only until its luminance is <= cap,
+    so the card's text keeps 4.5:1 on every team's colours."""
+    while _srgb_lum(_to_rgb(shade(hex_color, t))) > cap and t < 0.97:
+        t += 0.01
+    return shade(hex_color, t)
+
+
+def perf_grad(c1, c2):
+    """The player page's header gradient (primary left, second colour right),
+    capped for text: #c4c8cc clears 4.5:1 at <= .0889, the W/L line at the
+    30% stop needs .03, and the 0% stop .06."""
+    c1, c2 = team_hex(c1, '#334155'), team_hex(c2, '#0f1e3a')
+    return (f'linear-gradient(100deg, {_perf_deep(c1, .45, .06)} 0%, {_perf_deep(c1, .72, .03)} 30%, #121013 55%, '
+            f'{_perf_deep(c2, .78, .0889)} 85%, {_perf_deep(c2, .62, .0889)} 100%)')
+
+
+def perf_bar(rating, color):
+    """A 0-10 bar in the team's primary; a dark primary glows in its own colour."""
+    c = team_hex(color, '#9aa0a6')
+    glow = f'; box-shadow: 0 0 8px {c}' if _srgb_lum(_to_rgb(c)) < .03 else ''
+    return f'width: {float(rating) * 10:.0f}%; background: {c}{glow}'
+
+
+def _perf_span(a, b):
+    if a == b:
+        return f'{b:%b} {b.day}'
+    if (a.year, a.month) == (b.year, b.month):
+        return f'{a:%b} {a.day}–{b.day}'
+    return f'{a:%b} {a.day} – {b:%b} {b.day}'
+
+
+def _perf_score(result):
+    """'W 42-35' (the higher score first) -> ('W', mine, theirs)."""
+    wl, (hi, lo) = result[0], result[2:].split('-')
+    return (wl, hi, lo) if wl in 'WT' else (wl, lo, hi)
+
+
+_PERF_DAY = "(r.game_date::timestamptz AT TIME ZONE 'America/New_York')::date"
+_PERF_COLS = f'''r.player_id, p.first_name, p.last_name, p.headshot, r.team, t.color, t.alt_color, t.logo_dark,
+                 r.pos, r.game_id, r.opponent, r.home_away, COALESCE(g.neutral_site, 0), r.result, r.week,
+                 {_PERF_DAY}, r.rating, r.raw, r.tag, r.line'''
+_PERF_JOIN = '''JOIN players p ON p.id = r.player_id
+                LEFT JOIN teams t ON t.name = r.team
+                LEFT JOIN games g ON g.id = r.game_id'''
+
+
+def _perf_game(rec):
+    (pid, fn, ln, shot, team, c1, c2, logo, pos, gid, opp, side, neutral, result, week, d,
+     rating, raw, tag, line) = rec[:20]
+    wl, mine, theirs = _perf_score(result)
+    return {'pid': pid, 'name': f'{fn} {ln}', 'ini': (fn[:1] + ln[:1]).upper(),
+            'shot': thumb_url(shot) if shot else None, 'shot_full': shot,
+            'team': team, 'logo': logo, 'color': c1, 'grad': perf_grad(c1, c2), 'pos': pos,
+            'gid': gid, 'opp': ('vs ' if side == 'home' or neutral else '@ ') + opp,
+            'wl': wl, 'score': result[2:].replace('-', '–'),
+            'when': f'Week {week}, {d:%b} {d.day}', 'date': f'{d:%b} {d.day}',
+            'go': f'{team} {mine}, {opp} {theirs}', 'rating': rating, 'raw': raw, 'tag': tag, 'line': line}
+
+
+@app.route('/performances')
+@cache.cached(timeout=21600, query_string=True)  # view/pos/window are the query string, so each combo caches separately
+def performances():
+    from lib.performance import explain, tier
+    view = request.args.get('view', 'games')
+    view = view if view in ('games', 'rankings') else 'games'
+    pos = request.args.get('pos', 'all')
+    pos = pos if pos in PERF_POS else 'all'
+    win = request.args.get('window', 'season')
+    win = win if win in PERF_WINDOWS else 'season'
+
+    rows, meta = [], ''
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        # Windows count Eastern calendar days back from the last game's date:
+        # the season's final Saturday kicks off past midnight UTC.
+        cur.execute(f'''SELECT min({_PERF_DAY}), max({_PERF_DAY}), count(DISTINCT r.game_id),
+                               count(DISTINCT r.game_id) FILTER (WHERE r.breakdown->>'reconciled' = 'false')
+                        FROM player_game_ratings r WHERE r.season = %s''', (PERF_SEASON,))
+        first, last, n_season, n_unreconciled = cur.fetchone()
+        if last:
+            days = PERF_WINDOWS[win]
+            q = {'s': PERF_SEASON, 'start': first if days is None else last - datetime.timedelta(days=days - 1), 'pos': pos}
+            where = f'r.season = %(s)s AND {_PERF_DAY} >= %(start)s' + ('' if pos == 'all' else ' AND r.pos = %(pos)s')
+            cur.execute(f'SELECT min({_PERF_DAY}), count(DISTINCT r.game_id) FROM player_game_ratings r WHERE {where}', q)
+            w_first, n_games = cur.fetchone()
+            if w_first:
+                who = {'all': '', 'QB': 'quarterback ', 'RB': 'running back ', 'WR': 'receiver ', 'TE': 'tight end '}[pos]
+                rated = f"{n_games} game{'' if n_games == 1 else 's'} rated"
+                meta = (f"{'Best single' if view == 'games' else 'Every rated'} {who}game"
+                        f"{'s' if view == 'games' else ' added up'}, {_perf_span(w_first, last)}. {rated}.")
+            if view == 'games':
+                cur.execute('SELECT pos, max(raw) FROM player_game_ratings WHERE season = %s GROUP BY pos', (PERF_SEASON,))
+                best_raw = dict(cur.fetchall())
+                cur.execute(f'''SELECT {_PERF_COLS}, r.breakdown FROM player_game_ratings r {_PERF_JOIN}
+                                WHERE {where}
+                                ORDER BY r.rating DESC, r.raw DESC, r.game_date DESC, r.player_id
+                                LIMIT {PERF_LIMIT}''', q)
+                for rec in cur.fetchall():
+                    g = _perf_game(rec)
+                    g.update(tier=tier(g['pos'], g['raw']), bar=perf_bar(g['rating'], g['color']),
+                             bd=explain(g['pos'], g['raw'], g['rating'], rec[20], best_raw[g['pos']]))
+                    rows.append(g)
+            else:
+                # Ratings are REAL; summed as numeric, 8.8 + 9.1 stays 17.9.
+                cur.execute(f'''SELECT r.player_id, SUM(r.rating::numeric), COUNT(*)
+                                FROM player_game_ratings r WHERE {where}
+                                GROUP BY r.player_id
+                                ORDER BY ROUND(SUM(r.rating::numeric), 1) DESC,
+                                         SUM(r.rating::numeric) / COUNT(*) DESC, r.player_id
+                                LIMIT {PERF_LIMIT}''', q)
+                top = cur.fetchall()
+                games = {}
+                if top:
+                    cur.execute(f'''SELECT {_PERF_COLS} FROM player_game_ratings r {_PERF_JOIN}
+                                    WHERE {where} AND r.player_id = ANY(%(ids)s)
+                                    ORDER BY r.game_date''', dict(q, ids=[t[0] for t in top]))
+                    for rec in cur.fetchall():
+                        games.setdefault(rec[0], []).append(_perf_game(rec))
+                for pid, total, n in top:
+                    gl = games[pid]
+                    latest, avg = gl[-1], float(total) / n      # the latest game carries the current team
+                    for g in gl:
+                        g['bar'] = perf_bar(g['rating'], g['color'])
+                    rows.append(dict(latest, total=f'{total:.1f}', n=n, avg=f'{avg:.1f}', bar=perf_bar(avg, latest['color']),
+                                     games=f"{n} game{'' if n == 1 else 's'}", gl=gl,
+                                     best=max(gl, key=lambda x: (x['rating'], x['raw']))))
+    finally:
+        release_db(conn)
+
+    def q_for(**kw):
+        st = {'view': view, 'pos': pos, 'window': win, **kw}
+        qs = '&'.join(f'{k}={v}' for k, v in st.items() if v != PERF_DEFAULTS[k])
+        return f'{request.path}?{qs}' if qs else request.path
+
+    return render_template('performances.html', view=view, pos=pos, win=win, rows=rows, meta=meta, q_for=q_for,
+                           n_season=n_season, n_unreconciled=n_unreconciled, season=PERF_SEASON)
+
+
 @app.route('/sitemap.xml')
 @cache.cached(timeout=86400)  # regenerated daily
 def sitemap():
@@ -14743,7 +14894,7 @@ def sitemap():
     paths = ['/', '/teams', '/rankings', '/standings', '/games',
              '/leaderboards', '/leaderboards/teams',
              '/bracket', '/compare', '/transfers', '/draft', '/rivalries',
-             '/savant-rating', '/savant-forecast', '/explorer', '/simulator']
+             '/savant-rating', '/savant-forecast', '/explorer', '/simulator', '/performances']
     for cat in ('passing', 'rushing', 'receiving', 'defense'):
         paths.append(f'/leaderboards/{cat}')
     lastmod = {}
