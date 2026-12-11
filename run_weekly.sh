@@ -112,6 +112,11 @@ echo "── [12/23] player headshots, current roster (refresh_headshots) ──
 $PY pipeline/refresh_headshots.py --active-only || note_fail "headshot refresh failed — keeping existing images, continuing"
 echo "── [13/23] game summaries / drives (fetch_game_summaries) ──"
 $PY pipeline/fetch_game_summaries.py
+# Savant Performance Ratings (/performances): needs this week's game logs
+# (step 3) and the summaries just fetched, whose box scores and scoring plays it
+# reads. Non-fatal: rows are upserted, so a failure keeps last week's ratings.
+echo "── [13b/23] performance ratings (compute_performance_ratings) ──"
+$PY pipeline/compute_performance_ratings.py || note_fail "performance ratings failed — keeping last week's ratings, continuing"
 # Play-level passing (air yards / pass location / YAC). Sits after the box-score
 # fetch because it only carries games already marked complete.
 # Non-fatal: these feed additive charts that nothing downstream reads, so a CFBD
