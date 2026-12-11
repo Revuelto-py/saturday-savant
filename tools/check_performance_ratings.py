@@ -266,4 +266,37 @@ assert stat_line('RB', {'rushingAttempts': 22, 'rushingYards': 212, 'rushingTouc
 assert stat_line('QB', {'rushingYards': 20}) == '20 rush yds'
 assert stat_line('QB', {'completions': 6, 'passingAttempts': 11, 'passingYards': 178}) == '6/11 · 178 yds'
 
+# ── breakdown: how a game's score was built, for the card's "how it was scored" panel ─
+# Each credited TD / INT keeps its moment: quarter, clock, the player's team's
+# margin just before it (None when the game doesn't reconcile), weight and tag.
+out = attribute(summary(TO_20_17 + [GW]), QB_WR, 'Home U')
+assert out[1]['plays'] == [{'kind': 'pass', 'm': 2.0, 'q': 4, 'clock': '2:00', 'margin': -3, 'tag': 'Game-winner'}], out
+assert out[2]['plays'] == [{'kind': 'rec', 'm': 2.0, 'q': 4, 'clock': '2:00', 'margin': -3, 'tag': 'Game-winner'}], out
+out = attribute(summary(BAD + [(FG, 3, '5:00', 20, 17), GW]), QB_WR, 'Home U')
+assert out[1]['plays'] == [{'kind': 'pass', 'm': 1.0, 'q': 4, 'clock': '2:00', 'margin': None, 'tag': None}], out
+out = attribute(summary(TO_20_17, plays=[int_play(4, '3:00')]), QBS, 'Home U')
+assert out[1]['plays'] == [{'kind': 'int', 'm': 1.5, 'q': 4, 'clock': '3:00', 'margin': -3, 'tag': None}], out
+
+# The parts add up to raw_points exactly, in reading order, zero lines left out.
+from lib.performance import breakdown
+qb = {'passingAttempts': 11, 'completions': 6, 'passingYards': 178, 'passingTouchdowns': 1, 'interceptions': 1,
+      'rushingAttempts': 20, 'rushingYards': 180, 'rushingTouchdowns': 5, 'fumblesLost': 1}
+td_m, int_m = {'rush': [2.0, 1.5, 1.0, 0.5], 'pass': [1.0]}, [1.5]      # one rush TD unmatched: 1.0
+items = breakdown('QB', qb, td_m, int_m)
+assert [i['label'] for i in items] == ['Passing yards', 'Passing TDs', 'Incompletions', 'Interceptions',
+                                       'Rushing yards', 'Rushing TDs', 'Fumbles lost'], items
+assert abs(sum(i['pts'] for i in items) - raw_points('QB', qb, td_m, int_m)) < 1e-9
+rush = items[5]
+assert (rush['n'], rush['per'], rush['w'], rush['pts']) == (5, 6, 6.0, 36.0), rush   # 2+1.5+1+0.5+1 = 6 weighted TDs
+assert (items[3]['n'], items[3]['per'], items[3]['w'], items[3]['pts']) == (1, -3, 1.5, -4.5), items[3]
+assert (items[0]['n'], items[0]['per'], items[0]['w']) == (178, 0.04, 178), items[0]
+rb = {'rushingAttempts': 22, 'rushingYards': 212, 'rushingTouchdowns': 3, 'receptions': 2, 'receivingYards': 15}
+items = breakdown('RB', rb, {}, [])
+assert [i['label'] for i in items] == ['Rushing yards', 'Rushing TDs', 'Carries', 'Receptions', 'Receiving yards'], items
+assert abs(sum(i['pts'] for i in items) - raw_points('RB', rb, {}, [])) < 1e-9
+# a receiver's interceptions in the log are a defender's stat, not thrown: no line, as in raw_points
+assert breakdown('WR', {'receptions': 3, 'receivingYards': 40, 'interceptions': 1}, {}, []) == [
+    {'label': 'Receptions', 'n': 3, 'per': 0.5, 'w': 3, 'pts': 1.5},
+    {'label': 'Receiving yards', 'n': 40, 'per': 0.1, 'w': 40, 'pts': 4.0}]
+
 print('performance ratings: ok')

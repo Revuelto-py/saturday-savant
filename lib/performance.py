@@ -212,7 +212,10 @@ def attribute(summary, players, home_team):
     summary: the stored ESPN summary. players: that game's rated logs as
     {'pid', 'team', 'key' (player_key), 'stats'}. home_team: games.home_team.
     Returns {pid: {'td_m': {'pass'|'rush'|'rec': [m, ...]}, 'int_m': [m, ...],
-    'tag': 'Game-winner'|'Go-ahead'|'Tying'|None}} for players with a match.
+    'tag': 'Game-winner'|'Go-ahead'|'Tying'|None, 'plays': [...]}} for players
+    with a match. Each play is {'kind', 'm', 'q', 'clock', 'margin', 'tag'}:
+    margin is the player's team's lead just before it, None when the game
+    doesn't reconcile (its weight is then the neutral 1.0).
 
     A play is credited only to a single player on the right side who still has
     that kind of TD (or INT) left in his box score. The full key (initial and
@@ -242,9 +245,11 @@ def attribute(summary, players, home_team):
         hit = [p for p in cands if same_person(k, p['key'])] or [p for p in cands if k[1] and p['key'][1] == k[1]]
         return hit[0] if len(hit) == 1 else None
 
-    def credit(p, kind, m, tag=None):
+    def credit(p, kind, m, tag, x, mg):
         left[p['pid']][kind] -= 1
-        o = out.setdefault(p['pid'], {'td_m': {}, 'int_m': [], 'tag': None})
+        o = out.setdefault(p['pid'], {'td_m': {}, 'int_m': [], 'tag': None, 'plays': []})
+        o['plays'].append({'kind': kind, 'm': m, 'q': int(((x.get('period') or {}).get('number')) or 0) or None,
+                           'clock': (x.get('clock') or {}).get('displayValue'), 'margin': mg, 'tag': tag})
         if kind == 'int':
             o['int_m'].append(m)
         else:
@@ -281,7 +286,7 @@ def attribute(summary, players, home_team):
         td = parse_scoring_play(sp.get('text'))
         if not td:
             continue
-        m, tag = 1.0, None
+        m, tag, before = 1.0, None, None
         if ok and id(sp) in context:
             i, sd, before, after = context[id(sp)]
             period, t = when(sp)
@@ -297,11 +302,11 @@ def attribute(summary, players, home_team):
         kind = 'rush' if td['kind'] == 'run' else 'rec'
         p = find(td['scorer'], sd, kind)
         if p:
-            credit(p, kind, m, tag)
+            credit(p, kind, m, tag, sp, before)
         if td['passer']:
             p = find(td['passer'], sd, 'pass')
             if p:
-                credit(p, 'pass', m, tag)
+                credit(p, 'pass', m, tag, sp, before)
 
     # Interceptions live in the drive log. The score before one is the last
     # reconciled scoring play strictly earlier in the game; the drive log's own
@@ -313,16 +318,17 @@ def attribute(summary, players, home_team):
             sd = espn_side.get(str(((play.get('start') or {}).get('team') or {}).get('id')))
             if not sd:
                 continue
-            m = 1.0
+            m, mg = 1.0, None
             if ok:
                 period, t = when(play)
                 earlier = [r for r in rows if (when(r[0])[0], -when(r[0])[1]) < (period, -t)]
                 score = max(earlier, key=lambda r: (when(r[0])[0], -when(r[0])[1]))[3] if earlier else (0, 0)
-                m = moment_weight(margin(sd, score), t, False)
+                mg = margin(sd, score)
+                m = moment_weight(mg, t, False)
             cands = [p for p in players if side(p) == sd and left[p['pid']]['int'] > 0]
             p = cands[0] if len(cands) == 1 else find(interception_passer(play.get('text')) or '', sd, 'int', cands)
             if p:
-                credit(p, 'int', m)
+                credit(p, 'int', m, None, play, mg)
     return out
 
 
@@ -364,6 +370,37 @@ def raw_points(pos, stats, td_m, int_m):
     if pos == 'RB':
         pts -= 0.15 * _n(stats, 'rushingAttempts')
     return pts
+
+
+# The same sum as raw_points, line by line, for the "how it was scored" panel:
+# (label, box-score key, points per unit, which moment weights apply).
+_LINES = (('Passing yards', 'passingYards', 0.04, None), ('Passing TDs', 'passingTouchdowns', 4, 'pass'),
+          ('Incompletions', None, -0.25, None), ('Interceptions', 'interceptions', -3, 'int'),
+          ('Rushing yards', 'rushingYards', 0.1, None), ('Rushing TDs', 'rushingTouchdowns', 6, 'rush'),
+          ('Carries', 'rushingAttempts', -0.15, None), ('Receptions', 'receptions', 0.5, None),
+          ('Receiving yards', 'receivingYards', 0.1, None), ('Receiving TDs', 'receivingTouchdowns', 6, 'rec'),
+          ('Fumbles lost', 'fumblesLost', -2, None))
+
+
+def breakdown(pos, stats, td_m, int_m):
+    """raw_points as its non-zero lines: {'label', 'n', 'per', 'w', 'pts'}, where
+    w is n for a plain stat and the summed moment weights for TDs and INTs, and
+    pts = per * w. The lines sum to raw_points exactly (the check asserts it)."""
+    att = _n(stats, 'passingAttempts')
+    out = []
+    for label, key, per, mom in _LINES:
+        if key is None:
+            n = max(0.0, att - _n(stats, 'completions'))
+        elif (mom == 'int' and att <= 0) or (key == 'rushingAttempts' and pos != 'RB'):
+            continue
+        else:
+            n = _n(stats, key)
+        if not n:
+            continue
+        w = n if mom is None else _weighted(n, int_m if mom == 'int' else td_m.get(mom))
+        n, w = (int(n) if n == int(n) else n), (int(w) if mom is None and w == int(w) else w)
+        out.append({'label': label, 'n': n, 'per': per, 'w': w, 'pts': per * w})
+    return out
 
 
 # ── points -> 0-10 ───────────────────────────────────────────────────────────

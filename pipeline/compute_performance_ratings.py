@@ -27,8 +27,8 @@ import psycopg2
 from psycopg2.extras import execute_values
 from dotenv import load_dotenv
 
-from lib.performance import (QUALIFIES, attribute, box_stats, dedupe, timeline, parse_scoring_play, player_key,
-                             raw_points, to_rating, game_context)
+from lib.performance import (QUALIFIES, attribute, box_stats, breakdown, dedupe, timeline, parse_scoring_play,
+                             player_key, raw_points, to_rating, game_context, minutes_left)
 from lib.season_util import current_cfb_season
 
 # The environment wins over .env (see the override footgun in the pipeline notes).
@@ -164,7 +164,10 @@ def _rate_game(game, players, summary, rows, audit, unmatched):
             'team': p['team'], 'opponent': opp, 'home_away': side,
             'result': result, 'pos': p['pos'], 'raw': round(raw, 2),
             'rating': to_rating(p['pos'], raw), 'tag': mo.get('tag'), 'line': stat_line(p['pos'], s),
-            'qualified': QUALIFIES[p['pos']](s), 'name': p['name']})
+            'qualified': QUALIFIES[p['pos']](s), 'name': p['name'],
+            # how the score was built: point lines, then each TD / INT in game order
+            'breakdown': {'items': breakdown(p['pos'], s, mo['td_m'], mo['int_m']),
+                          'plays': sorted(mo.get('plays', []), key=lambda x: (x['q'] or 0, -minutes_left(x['q'] or 0, x['clock'])))}})
     for sp in summary.get('scoringPlays') or []:
         td = parse_scoring_play(sp.get('text'))
         if td:
