@@ -70,6 +70,11 @@ def stat_line(pos, s):
                   + (f", {g('passingTouchdowns')} TD" if g('passingTouchdowns') else '')]
     if g('fumblesLost'):
         parts += [f"{g('fumblesLost')} fum lost"]
+    # The first two parts are the position's lead stat ("6/11 · 178 yds", "0 rec · 0 yds");
+    # a WR who played quarterback reads better without a zero there.
+    lead = {'QB': g('passingAttempts'), 'RB': g('rushingAttempts')}.get(pos, g('receptions'))
+    if not lead and len(parts) > 2:
+        parts = parts[2:]
     return ' · '.join(parts)
 
 

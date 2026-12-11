@@ -255,4 +255,15 @@ assert game_context('Rice', 'Florida Atlantic', 'Rice', 51, 49) == ('away', 'Flo
 assert game_context('Nobody', 'Indiana', 'UCLA', 31, 21) is None
 assert game_context('Indiana', 'Indiana', 'UCLA', None, None) is None
 
+# ── stat line: a position's lead stat shows only when non-zero, or when it is all there is ─
+from pipeline.compute_performance_ratings import stat_line
+assert stat_line('WR', {'receptions': 0, 'rushingYards': 109, 'completions': 10, 'passingAttempts': 17,
+                        'passingTouchdowns': 2}) == '109 rush yds · 10/17 passing, 2 TD'   # James Tyre, AAC title game
+assert stat_line('WR', {'receptions': 0}) == '0 rec · 0 yds'
+assert stat_line('TE', {'receptions': 4, 'receivingYards': 81, 'receivingTouchdowns': 2}) == '4 rec · 81 yds · 2 TD'
+assert stat_line('RB', {'receptions': 3, 'receivingYards': 40}) == '3 rec, 40 yds'
+assert stat_line('RB', {'rushingAttempts': 22, 'rushingYards': 212, 'rushingTouchdowns': 3}) == '22 car · 212 yds · 3 TD'
+assert stat_line('QB', {'rushingYards': 20}) == '20 rush yds'
+assert stat_line('QB', {'completions': 6, 'passingAttempts': 11, 'passingYards': 178}) == '6/11 · 178 yds'
+
 print('performance ratings: ok')
