@@ -112,6 +112,10 @@ echo "── [12/23] player headshots, current roster (refresh_headshots) ──
 $PY pipeline/refresh_headshots.py --active-only || note_fail "headshot refresh failed — keeping existing images, continuing"
 echo "── [13/23] game summaries / drives (fetch_game_summaries) ──"
 $PY pipeline/fetch_game_summaries.py
+# Starting QB per game for the career table's GS column, from the summaries
+# just fetched. Only games not yet derived, so it reads a week's worth. Non-
+# fatal: a failure leaves this week's starts uncounted until the next run.
+$PY pipeline/compute_qb_starts.py || note_fail "QB starts failed — career GS misses this week's games, continuing"
 # Savant Performance Ratings (/performances): needs this week's game logs
 # (step 3) and the summaries just fetched, whose box scores and scoring plays it
 # reads. Non-fatal: rows are upserted, so a failure keeps last week's ratings.

@@ -1763,6 +1763,8 @@ PLAYER_GLOSSARY = {
     'Passer rating': 'The NCAA passer efficiency formula, built from completion rate, yards, touchdowns and interceptions per attempt.',
     'Yards / carry': 'Rushing yards divided by carries.',
     'Yards / reception': 'Receiving yards divided by receptions.',
+    'Games played': 'Games he recorded a stat in, from the game logs. Only games against FBS teams are in the data, so a season at an FCS school shows a dash and the career total carries a +.',
+    'Games started': 'Games he started at quarterback: the quarterback his team\u2019s play-by-play names first, from 2016 on. Checked against ESPN\u2019s own 2026 starter flags, it agrees in 99.5% of games.',
     'Targets': 'Passes thrown to this player, counted from the play-by-play (2025 on). Interceptions and a few incompletions name no receiver, so the count reads slightly low.',
     'Usage rate': 'Share of the team’s offensive plays that end with this player, split by play type and down. Standard downs are 1st down, 2nd and 7 or fewer, and 3rd or 4th and 4 or fewer; everything else is a passing down.',
     'Success rate': 'Share of plays that count as successful: 50% of the yards needed on 1st down, 70% on 2nd, and all of them on 3rd or 4th. Measures consistency.',
@@ -1804,7 +1806,8 @@ _LINE_GLOSSARY = ['Line stats', 'Percentile', 'FBS rank', 'Sack rate allowed', '
                   'Rush success rate', 'Rush EPA / play', 'Runs by direction']
 
 
-def _player_glossary(percentile_rows, is_qb, has_usage, has_transfer, has_awards, is_line=False, has_targets=False):
+def _player_glossary(percentile_rows, is_qb, has_usage, has_transfer, has_awards, is_line=False, has_targets=False,
+                     career_games=False):
     if is_line:
         terms = _LINE_GLOSSARY + [t for f, t in ((has_transfer, 'Transfer'), (has_awards, 'Awards')) if f]
         return [(t, PLAYER_GLOSSARY[t]) for t in terms]
@@ -1813,7 +1816,8 @@ def _player_glossary(percentile_rows, is_qb, has_usage, has_transfer, has_awards
         t = _GLOSS_FOR_LABEL.get(r['label'])
         if t and t not in terms:
             terms.append(t)
-    for flag, t in ((has_targets, 'Targets'), (is_qb, 'Passer rating'), (has_usage, 'Usage rate'), (has_transfer, 'Transfer'), (has_awards, 'Awards')):
+    for flag, t in ((career_games, 'Games played'), (career_games and is_qb, 'Games started'),
+                    (has_targets, 'Targets'), (is_qb, 'Passer rating'), (has_usage, 'Usage rate'), (has_transfer, 'Transfer'), (has_awards, 'Awards')):
         if flag and t not in terms:
             terms.append(t)
     return [(t, PLAYER_GLOSSARY[t]) for t in terms]
@@ -11322,16 +11326,30 @@ def _player_detail_cached(player_id, season):
 
         cursor2.execute('SELECT season, team FROM rosters WHERE player_id = %s', (player_id,))
         roster_team_by_season = dict(cursor2.fetchall())
-        cursor2.execute('SELECT season, avg_ppa_all FROM player_ppa WHERE player_id = %s', (str(player_id),))
-        ppa_by_season = dict(cursor2.fetchall())
+        cursor2.execute('SELECT season, avg_ppa_all, total_ppa FROM player_ppa WHERE player_id = %s', (str(player_id),))
+        ppa_by_season = {s: (a, t) for s, a, t in cursor2.fetchall()}
+        # Games played per season: the stored log, the same measure the hero
+        # and the leaderboards use. An empty log (a season at an FCS school,
+        # whose games we don't hold) is unknown, not zero.
+        cursor2.execute('SELECT season, json_array_length(log::json) FROM player_game_logs '
+                        'WHERE player_id = %s AND log IS NOT NULL', (player_id,))
+        gp_by_season = {s: n for s, n in cursor2.fetchall() if n}
+        gs_by_season = {}
+        if POS_GROUP_MAP.get((player.get('position') or '').upper()) == 'QB':
+            try:
+                cursor2.execute('SELECT season, count(*) FROM qb_starts WHERE player_id = %s GROUP BY season',
+                                (player_id,))
+                gs_by_season = dict(cursor2.fetchall())
+            except Exception:
+                conn2b.rollback()
 
         career_teams = ({stat_team_by_season.get(s) for s in career_by_season} |
                         {roster_team_by_season.get(s) for s in career_by_season}) - {None}
         team_meta = {}
         if career_teams:
-            cursor2.execute('SELECT name, logo_dark, slug, conference FROM teams WHERE name = ANY(%s)',
+            cursor2.execute('SELECT name, logo_dark, slug, conference, abbreviation FROM teams WHERE name = ANY(%s)',
                             (list(career_teams),))
-            team_meta = {r[0]: {'logo': r[1], 'slug': r[2], 'conf': r[3]} for r in cursor2.fetchall()}
+            team_meta = {r[0]: {'logo': r[1], 'slug': r[2], 'conf': r[3], 'abbr': r[4]} for r in cursor2.fetchall()}
     finally:
         release_db(conn2b)
     if season not in player_seasons:
@@ -11389,19 +11407,81 @@ def _player_detail_cached(player_id, season):
     CAREER_COLS['LB'] = CAREER_COLS['DL']
     CAREER_COLS['DB'] = CAREER_COLS['DL']
     cols = CAREER_COLS.get(pos_group, CAREER_COLS['WR'])
+    # Games lead every career table: played for everyone, started for
+    # quarterbacks, where the starting job is the story. Starts come from
+    # pipeline/compute_qb_starts.py (the QB named first in his team's plays).
+    cols = ([('GP', 'Games played: games he recorded a stat in', None, None, 'gp')]
+            + ([('GS', 'Games started at quarterback', None, None, 'gs')] if pos_group == 'QB' else [])
+            + cols)
+    # The phone keeps five: games, the position's volume and scoring figures,
+    # and EPA where the position has it.
+    _CAREER_PHONE = {'QB': ('GP', 'GS', 'YDS', 'TD', 'EPA'), 'RB': ('GP', 'CAR', 'YDS', 'TD', 'EPA'),
+                     'WR': ('GP', 'REC', 'YDS', 'TD', 'EPA'), 'DL': ('GP', 'TOT', 'TFL', 'SACKS', 'INT'),
+                     'K': ('GP', 'FGM', 'FGA', 'PCT', 'PTS'), 'P': ('GP', 'NO', 'YDS', 'YPP', 'IN 20')}
+    _phone = _CAREER_PHONE.get({'TE': 'WR', 'LB': 'DL', 'DB': 'DL'}.get(pos_group, pos_group), _CAREER_PHONE['WR'])
+    # A rate's career figure is recomputed from the summed counts it divides,
+    # never averaged across seasons: a 40-attempt freshman year must not
+    # weigh like a 400-attempt senior one.
+    _RATIO = {('passing', 'PCT'): ('COMPLETIONS', 'ATT'), ('passing', 'YPA'): ('YDS', 'ATT'),
+              ('rushing', 'YPC'): ('YDS', 'CAR'), ('receiving', 'YPR'): ('YDS', 'REC'),
+              ('kicking', 'PCT'): ('FGM', 'FGA'), ('punting', 'YPP'): ('YDS', 'NO')}
+    _career_seasons = sorted(career_by_season)
 
-    def _career_val(seas, cat, st, kind):
-        if kind == 'epa':
-            v = ppa_by_season.get(seas)
-            return f"{v:+.3f}" if v is not None else '—'
-        v = career_by_season.get(seas, {}).get(cat, {}).get(st)
+    def _career_fmt(kind, v):
         if v is None:
             return '—'
+        if kind == 'epa':
+            return f"{v:+.3f}"
         if kind == 'pct':
             return f"{v * 100:.1f}%" if v <= 1.0 else f"{v:.1f}%"
         if kind == 'dec':
             return f"{v:.1f}"
         return f"{int(round(v)):,}"
+
+    def _fbs_season(seas):
+        # The game logs hold only games in `games`, i.e. against FBS teams, so
+        # a season at an FCS school logs its one or two FBS games and would
+        # read "GP 1" beside a full season's stats.
+        meta = team_meta.get(stat_team_by_season.get(seas) or roster_team_by_season.get(seas))
+        return bool(meta) and meta.get('conf') not in FCS_CONFS
+
+    def _career_raw(seas, cat, st, kind):
+        if kind == 'epa':
+            return ppa_by_season.get(seas, (None, None))[0]
+        if kind == 'gp':
+            return gp_by_season.get(seas) if _fbs_season(seas) else None
+        if kind == 'gs':
+            return gs_by_season.get(seas, 0) if seas in gp_by_season and _fbs_season(seas) else None
+        return career_by_season.get(seas, {}).get(cat, {}).get(st)
+
+    def _career_total(cat, st, kind):
+        if kind == 'epa':
+            # EPA per play, weighted by each season's plays (total / per play).
+            num = den = 0.0
+            for seas in _career_seasons:
+                a, t = ppa_by_season.get(seas, (None, None))
+                if a and t is not None and t / a > 0:
+                    num += t
+                    den += t / a
+            return num / den if den else None
+        if kind in ('gp', 'gs'):
+            # Seasons we hold no games for are left out; the cell then reads
+            # "41+" and a note under the table says why.
+            known = [v for v in (_career_raw(seas, cat, st, kind) for seas in _career_seasons) if v is not None]
+            return sum(known) if known else None
+        if (cat, st) in _RATIO:
+            n_key, d_key = _RATIO[(cat, st)]
+            num = den = 0.0
+            for seas in _career_seasons:
+                c = career_by_season.get(seas, {}).get(cat, {})
+                if c.get(n_key) is not None and c.get(d_key):
+                    num += c[n_key]
+                    den += c[d_key]
+            return num / den if den else None
+        vals = [v for v in (_career_raw(seas, cat, st, kind) for seas in _career_seasons) if v is not None]
+        if not vals:
+            return None
+        return max(vals) if st == 'LONG' else sum(vals)
 
     career_log = []
     for s in sorted(career_by_season, reverse=True):
@@ -11411,12 +11491,26 @@ def _player_detail_cached(player_id, season):
             'season': s,
             'team': team_name,
             'logo': meta.get('logo'),
+            'abbr': meta.get('abbr'),
             # FCS teams have no team page; unknown teams degrade to plain text
             'team_slug': meta.get('slug') if meta.get('conf') not in FCS_CONFS else None,
-            'stat_values': [_career_val(s, cat, st, kind) for _lbl, _tt, cat, st, kind in cols],
+            'stat_values': [_career_fmt(kind, _career_raw(s, cat, st, kind)) for _lbl, _tt, cat, st, kind in cols],
         })
-    career_cols = [(lbl, tt) for lbl, tt, _c, _s, _k in cols]
-    career_team_count = len({r['team'] for r in career_log if r['team']})
+    career_cols = [{'label': lbl, 'tip': tt, 'm': lbl in _phone} for lbl, tt, _c, _s, _k in cols]
+    # Every school he played for, in the order he played there.
+    _career_teams = []
+    for r in reversed(career_log):
+        if r['team'] and r['team'] not in [t['name'] for t in _career_teams]:
+            _career_teams.append({'name': r['team'], 'logo': r['logo']})
+    _games_partial = any(_career_raw(seas, None, None, 'gp') is None for seas in _career_seasons)
+    career_total = {
+        'cells': [_career_fmt(kind, _career_total(cat, st, kind))
+                  + ('+' if kind in ('gp', 'gs') and _games_partial and _career_total(cat, st, kind) is not None else '')
+                  for _lbl, _tt, cat, st, kind in cols],
+        'teams': _career_teams,
+        'games_partial': _games_partial,
+    }
+    career_team_count = len(_career_teams)
 
     # Re-scope the transfer chip to the viewed season (see hero note above):
     # only meaningful when this season's stats were recorded for a team other
@@ -11476,14 +11570,15 @@ def _player_detail_cached(player_id, season):
     glossary = _player_glossary(percentile_rows, (player.get('position') or '').upper() == 'QB',
                                 bool(usage) and (player.get('position') or '').upper() != 'QB',
                                 len(transfer_path) > 1, bool(player_awards), is_line=bool(line),
-                                has_targets=stats.get('receiving', {}).get('TGT') is not None)
+                                has_targets=stats.get('receiving', {}).get('TGT') is not None,
+                                career_games=len(career_log) > 1)
 
     return render_template('player.html',
         last_game=last_game, lgc=lg_panel, glossary=glossary, transfer_path=transfer_path,
         player=player, stats=stats, ppa=ppa, games_played=games_played,
         season=season, is_current_season=(season == CURRENT_SEASON),
         available_seasons=player_seasons,
-        career_log=career_log, career_cols=career_cols,
+        career_log=career_log, career_cols=career_cols, career_total=career_total,
         career_team_count=career_team_count,
         ap_rank=ap_rank, c1=c1, c2=c2,
         game_log=game_log, line=line,
