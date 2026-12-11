@@ -427,6 +427,79 @@ def to_rating(pos, raw):
     return 10.0
 
 
+def tier(pos, raw):
+    """Where raw points sit among the position's qualifying games (the anchors
+    are the median, 90th and 99th percentiles), not read off the rounded rating."""
+    a = [x for x, _ in ANCHORS[pos]]
+    return 'top 1%' if raw >= a[2] else 'top 10%' if raw >= a[1] else 'top 50%' if raw >= a[0] else 'bottom 50%'
+
+
+# ── the /performances drawer ─────────────────────────────────────────────────
+_MINUS = '−'
+_POS_NAME = {'QB': 'quarterback', 'RB': 'running back', 'WR': 'receiver', 'TE': 'tight end'}
+_KIND = {'pass': 'TD pass', 'rush': 'Rushing TD', 'rec': 'TD catch', 'int': 'Interception'}
+_EVENTS = {'Passing TDs', 'Rushing TDs', 'Receiving TDs', 'Interceptions'}
+
+
+def _signed(x):
+    return ('+' if x >= 0 else _MINUS) + f'{abs(x):.2f}'
+
+
+def _plain(x):
+    return (_MINUS if x < 0 else '') + f'{abs(x):g}'
+
+
+def explain(pos, raw, rating, bd, season_best):
+    """A stored breakdown as the drawer reads it: each point line, each TD/INT's
+    moment, a note on anything counted at x1, and where raw lands on the curve.
+    rating is the stored one: it was rated from the unrounded points, so
+    to_rating(raw) on the 2-dp raw is a tenth off at 141 of 19,225 2026 ties.
+    season_best is the season's highest raw at pos, so "the most by any" is
+    claimed only for the game that holds it."""
+    bd = bd or {}
+    items = []
+    for it in bd.get('items') or []:
+        d = f"{_plain(it['n'])} × {_plain(it['per'])}"
+        if it['w'] != it['n']:
+            d += f", moments {_signed((it['w'] - it['n']) * it['per'])}"
+        items.append({'label': it['label'], 'detail': d, 'pts': _signed(it['pts']), 'neg': it['pts'] < 0})
+    plays = []
+    for p in bd.get('plays') or []:
+        q, mg = p['q'] or 0, p['margin']
+        plays.append({'w': f"×{p['m']:g}", 'cls': {2.0: 'x2', 1.5: 'x15', 0.5: 'x05'}.get(p['m'], 'x1'),
+                      'kind': _KIND[p['kind']],
+                      'when': '' if not q else f"Q{q} {p['clock']}" if q <= 4 else 'OT' if q == 5 else f'{q - 4}OT',
+                      'sit': '' if mg is None else 'tied' if mg == 0 else f'down {-mg}' if mg < 0 else f'up {mg}',
+                      'tag': p['tag']})
+    events = sum(it['n'] for it in bd.get('items') or [] if it['label'] in _EVENTS)
+    notes = []
+    if bd and not events:
+        notes.append('No touchdowns or interceptions: every point came from the box score lines.')
+    elif events and bd.get('reconciled') is False:
+        notes.append("This game's scoring plays don't add up to its final score, "
+                     "so every touchdown and interception in it counts at ×1.")
+    if bd and events > len(plays):
+        n = events - len(plays)
+        notes.append(f"{n:g} more counted at ×1: the play-by-play didn't name the player.")
+    a, name = ANCHORS[pos], _POS_NAME[pos]
+    pts = [(0.0, 0.0)] + a
+    seg = next((i for i in range(1, len(pts)) if raw <= pts[i][0]), None)
+    if raw <= 0:
+        sentence, on = f'{_MINUS if raw < 0 else ""}{abs(raw):.2f} points is at or below zero, so it rates 0.0.', set()
+    elif season_best is not None and raw >= season_best and rating == 10.0:
+        sentence, on = f'{raw:.2f} points is the most by any {name} this season, so it sets 10.0.', {3}
+    elif seg is None:
+        sentence, on = f'{raw:.2f} points is past the best on the {name} scale, so it rates 10.0.', {3}
+    else:
+        (x0, _), (x1, _) = pts[seg - 1], pts[seg]
+        sentence = f'{raw:.2f} points falls between {x0:g} and {x1:g} on the {name} scale, so it rates {rating:.1f}.'
+        on = {seg - 2, seg - 1}
+    cells = [{'y': f'{y:.1f}', 'x': f'{x:g} pts', 'label': label, 'on': i in on}
+             for i, ((x, y), label) in enumerate(zip(a, ('Typical', 'Top 10%', 'Top 1%', 'Best')))]
+    return {'items': items, 'total': f'{raw:.2f}', 'plays': plays, 'note': ' '.join(notes),
+            'cells': cells, 'sentence': sentence, 'pos_name': name}
+
+
 QUALIFIES = {
     'QB': lambda s: _n(s, 'passingAttempts') >= 10,
     'RB': lambda s: _n(s, 'rushingAttempts') + _n(s, 'receptions') >= 6,

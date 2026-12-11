@@ -10,7 +10,7 @@ if ROOT not in _sys.path:
 
 from lib.performance import (parse_scoring_play, interception_passer, name_key, same_person, player_key,
                              minutes_left, moment_weight, raw_points, to_rating, QUALIFIES,
-                             game_context)
+                             game_context, explain, tier)
 
 # ── scoring-play text, both ESPN formats ─────────────────────────────────────
 assert parse_scoring_play('B. Pribula pass to X. Brown for 45 yds, for a TD (W. Bettridge KICK)') == \
@@ -298,5 +298,60 @@ assert abs(sum(i['pts'] for i in items) - raw_points('RB', rb, {}, [])) < 1e-9
 assert breakdown('WR', {'receptions': 3, 'receivingYards': 40, 'interceptions': 1}, {}, []) == [
     {'label': 'Receptions', 'n': 3, 'per': 0.5, 'w': 3, 'pts': 1.5},
     {'label': 'Receiving yards', 'n': 40, 'per': 0.1, 'w': 40, 'pts': 4.0}]
+
+# ── the /performances drawer: lines, moments, the curve ──────────────────────
+M = '−'
+bd = {'reconciled': True,
+      'items': [{'label': 'Passing yards', 'n': 178, 'per': 0.04, 'w': 178, 'pts': 7.12},
+                {'label': 'Interceptions', 'n': 1, 'per': -3, 'w': 1.5, 'pts': -4.5},
+                {'label': 'Rushing TDs', 'n': 2, 'per': 6, 'w': 3.0, 'pts': 18.0}],
+      'plays': [{'kind': 'int', 'm': 1.5, 'q': 4, 'clock': '6:10', 'margin': -3, 'tag': None},
+                {'kind': 'rush', 'm': 1.0, 'q': 2, 'clock': '5:00', 'margin': 14, 'tag': None},
+                {'kind': 'rush', 'm': 2.0, 'q': 5, 'clock': '0:00', 'margin': 0, 'tag': 'Game-winner'}]}
+R = to_rating
+e = explain('QB', 20.62, R('QB', 20.62), bd, 58.87)
+assert [(i['label'], i['detail'], i['pts'], i['neg']) for i in e['items']] == [
+    ('Passing yards', '178 × 0.04', '+7.12', False),
+    ('Interceptions', f'1 × {M}3, moments {M}1.50', f'{M}4.50', True),
+    ('Rushing TDs', '2 × 6, moments +6.00', '+18.00', False)], e['items']
+assert e['total'] == '20.62'
+assert [(p['w'], p['cls'], p['kind'], p['when'], p['sit'], p['tag']) for p in e['plays']] == [
+    ('×1.5', 'x15', 'Interception', 'Q4 6:10', 'down 3', None),
+    ('×1', 'x1', 'Rushing TD', 'Q2 5:00', 'up 14', None),
+    ('×2', 'x2', 'Rushing TD', 'OT', 'tied', 'Game-winner')], e['plays']
+assert e['note'] == '', e['note']
+assert [(c['y'], c['x'], c['label'], c['on']) for c in e['cells']] == [
+    ('5.0', '12.2 pts', 'Typical', True), ('7.5', '28.2 pts', 'Top 10%', True),
+    ('9.0', '41.9 pts', 'Top 1%', False), ('10.0', '58.9 pts', 'Best', False)], e['cells']
+assert e['sentence'] == f"20.62 points falls between 12.2 and 28.2 on the quarterback scale, so it rates {to_rating('QB', 20.62):.1f}.", e['sentence']
+# the sentence quotes the stored rating (rated from unrounded points), never a recomputation from the 2-dp raw
+assert explain('WR', 1.2, 1.3, bd, 51.7)['sentence'].endswith('so it rates 1.3.')
+# the season's best names itself only when it IS the stored max, not the rounded anchor
+assert explain('QB', 58.87, R('QB', 58.87), bd, 58.87)['sentence'] == '58.87 points is the most by any quarterback this season, so it sets 10.0.'
+assert [c['on'] for c in explain('QB', 58.87, R('QB', 58.87), bd, 58.87)['cells']] == [False, False, False, True]
+assert 'most by any' not in explain('QB', 58.85, R('QB', 58.85), bd, 58.87)['sentence']
+assert explain('QB', 59.5, R('QB', 59.5), bd, 60.0)['sentence'] == '59.50 points is past the best on the quarterback scale, so it rates 10.0.'
+assert explain('QB', 5.0, R('QB', 5.0), bd, 58.87)['sentence'].startswith('5.00 points falls between 0 and 12.2')
+assert [c['on'] for c in explain('QB', 5.0, R('QB', 5.0), bd, 58.87)['cells']] == [True, False, False, False]
+assert explain('RB', -1.2, R('RB', -1.2), {'reconciled': True, 'items': [], 'plays': []}, 57.82)['sentence'] == \
+    f'{M}1.20 points is at or below zero, so it rates 0.0.'
+assert explain('WR', 3.0, R('WR', 3.0), {'reconciled': True, 'items': [], 'plays': []}, 51.7)['cells'][0]['label'] == 'Typical'
+# notes: no TDs/INTs; an unreconciled game; TDs the play-by-play never named
+assert explain('WR', 4.0, R('WR', 4.0), {'reconciled': True, 'items': [{'label': 'Receptions', 'n': 2, 'per': 0.5, 'w': 2, 'pts': 1.0}],
+                           'plays': []}, 51.7)['note'] == 'No touchdowns or interceptions: every point came from the box score lines.'
+un = dict(bd, reconciled=False, plays=[dict(p, m=1.0, margin=None, tag=None) for p in bd['plays']])
+assert explain('QB', 20.62, R('QB', 20.62), un, 58.87)['note'] == \
+    "This game's scoring plays don't add up to its final score, so every touchdown and interception in it counts at ×1."
+assert explain('QB', 20.62, R('QB', 20.62), un, 58.87)['plays'][0]['sit'] == ''
+assert explain('QB', 20.62, R('QB', 20.62), dict(bd, plays=bd['plays'][:1]), 58.87)['note'] == \
+    "2 more counted at ×1: the play-by-play didn't name the player."
+assert explain('QB', 20.62, R('QB', 20.62), dict(bd, plays=bd['plays'][:2]), 58.87)['note'] == \
+    "1 more counted at ×1: the play-by-play didn't name the player."
+assert explain('QB', 20.62, R('QB', 20.62), None, 58.87)['items'] == [] and explain('QB', 20.62, R('QB', 20.62), None, 58.87)['note'] == ''
+assert explain('QB', 20.62, R('QB', 20.62), {k: v for k, v in un.items() if k != 'reconciled'}, 58.87)['note'] == ''   # no flag stored: no claim
+assert explain('QB', 20.62, R('QB', 20.62), bd, 58.87)['plays'][2]['when'] == 'OT' and \
+    explain('QB', 20.62, R('QB', 20.62), dict(bd, plays=[dict(bd['plays'][0], q=6)]), 58.87)['plays'][0]['when'] == '2OT'
+# tier comes from raw against the anchors, not the rounded rating
+assert [tier('QB', x) for x in (41.9, 41.89, 28.2, 12.2, 12.1)] == ['top 1%', 'top 10%', 'top 10%', 'top 50%', 'bottom 50%']
 
 print('performance ratings: ok')

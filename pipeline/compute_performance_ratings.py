@@ -24,7 +24,7 @@ import sys
 from collections import Counter, defaultdict
 
 import psycopg2
-from psycopg2.extras import execute_values
+from psycopg2.extras import Json, execute_values
 from dotenv import load_dotenv
 
 from lib.performance import (QUALIFIES, attribute, box_stats, breakdown, dedupe, timeline, parse_scoring_play,
@@ -139,8 +139,9 @@ def _rate_game(game, players, summary, rows, audit, unmatched):
             audit['stats from box score'] += 1
         else:
             audit['stats from game log (not in box score)'] += 1
+    reconciled = timeline(summary)[1] if summary else None     # None: no feed, so no claim either way
     if summary:
-        audit['games reconciled' if timeline(summary)[1] else 'games NOT reconciled (moments neutral)'] += 1
+        audit['games reconciled' if reconciled else 'games NOT reconciled (moments neutral)'] += 1
     moments = attribute(summary, players, home)
     # Audit: every offensive TD the feed parsed should land on exactly one rated
     # player, unless the scorer is a position we don't rate.
@@ -166,7 +167,7 @@ def _rate_game(game, players, summary, rows, audit, unmatched):
             'rating': to_rating(p['pos'], raw), 'tag': mo.get('tag'), 'line': stat_line(p['pos'], s),
             'qualified': QUALIFIES[p['pos']](s), 'name': p['name'],
             # how the score was built: point lines, then each TD / INT in game order
-            'breakdown': {'items': breakdown(p['pos'], s, mo['td_m'], mo['int_m']),
+            'breakdown': {'reconciled': reconciled, 'items': breakdown(p['pos'], s, mo['td_m'], mo['int_m']),
                           'plays': sorted(mo.get('plays', []), key=lambda x: (x['q'] or 0, -minutes_left(x['q'] or 0, x['clock'])))}})
     for sp in summary.get('scoringPlays') or []:
         td = parse_scoring_play(sp.get('text'))
@@ -190,13 +191,15 @@ def write(conn, season, rows):
         home_away TEXT, result TEXT, pos TEXT, raw REAL, rating REAL, tag TEXT, line TEXT,
         PRIMARY KEY (player_id, game_id))''')
     cur.execute('CREATE INDEX IF NOT EXISTS player_game_ratings_rank ON player_game_ratings (season, pos, rating DESC)')
+    # how each score was built, for the /performances drawer (lib.performance.explain)
+    cur.execute('ALTER TABLE player_game_ratings ADD COLUMN IF NOT EXISTS breakdown JSONB')
     cols = ('player_id', 'game_id', 'game_date', 'week', 'season_type', 'team', 'opponent',
-            'home_away', 'result', 'pos', 'raw', 'rating', 'tag', 'line')
+            'home_away', 'result', 'pos', 'raw', 'rating', 'tag', 'line', 'breakdown')
     execute_values(cur, f'''
         INSERT INTO player_game_ratings (season, {", ".join(cols)}) VALUES %s
         ON CONFLICT (player_id, game_id) DO UPDATE SET
         {", ".join(f"{c} = EXCLUDED.{c}" for c in cols if c not in ('player_id', 'game_id'))}, season = EXCLUDED.season
-    ''', [(season,) + tuple(r[c] for c in cols) for r in rows], page_size=1000)
+    ''', [(season,) + tuple(Json(r[c]) if c == 'breakdown' else r[c] for c in cols) for r in rows], page_size=1000)
     conn.commit()
 
 
