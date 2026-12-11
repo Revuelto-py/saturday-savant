@@ -4,82 +4,69 @@ import os as _os, sys as _sys
 ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if ROOT not in _sys.path:
     _sys.path.insert(0, ROOT)
-from PIL import Image
+from PIL import Image, ImageDraw
 import os
 
-BASE_DIR = ROOT
-logo_path = os.path.join(BASE_DIR, 'static', 'logo.png')
+# Source: static/logo.png, the brand mark (the S with football laces) in WHITE on
+# a transparent ground. Every raster below is cut from it. static/favicon.svg is
+# the same mark traced to five polygons (cv2 findContours + approxPolyDP, IoU
+# 0.99 against this file); redraw it if the mark changes.
+STATIC = os.path.join(ROOT, 'static')
+mark = Image.open(os.path.join(STATIC, 'logo.png')).convert('RGBA')
+mark = mark.crop(mark.getbbox())
 
-img = Image.open(logo_path).convert("RGBA")
+BLACK = (0, 0, 0, 255)  # the site's ground (--bg-base, theme-color)
+SS = 8                  # supersample factor for the tile's rounded corners
 
-bbox = img.getbbox()
-if bbox:
-    img = img.crop(bbox)
 
-sizes = {
-    'logo-512.png': 512,
-    'logo-256.png': 256,
-    'logo-128.png': 128,
-    'logo-64.png': 64,
-    'logo-32.png': 32,
-}
-# NOTE: favicon-* are generated below from the white mark on navy, not from
-# logo.png (which is a grey-background marketing render).
-
-for filename, size in sizes.items():
-    resized = img.copy()
-    resized.thumbnail((size, size), Image.LANCZOS)
-    resized.save(os.path.join(BASE_DIR, 'static', filename))
-    print(f"Saved {filename} ({resized.size})")
-
-# ── Favicons ────────────────────────────────────────────────────────────────
-# The source logo.png is a marketing render: the mark on a GREY gradient with a
-# drop shadow. Shrunk to 16–48px that ground reads as a grey tile, so favicons
-# are built from the transparent mark instead (logo-mark-256.png, the same asset
-# used in the navbar) with NO backdrop of its own — the tab strip, bookmark bar
-# or results row shows through and the mark sits on the surface it lands on.
-mark = Image.open(os.path.join(BASE_DIR, 'static', 'logo-mark-256.png')).convert('RGBA')
-mbox = mark.getbbox()
-if mbox:
-    mark = mark.crop(mbox)
-
-def _frame(size, bg=None, pad_pct=0.04):
-    """One icon frame: the mark centred on `bg`. bg=None → transparent.
-
-    Favicon padding is tight (4%) because there is no tile to breathe inside any
-    more — the browser already sets the icon in its own gutter. The opaque
-    apple-touch tile still wants the wider 12% margin.
-    """
-    canvas = Image.new('RGBA', (size, size), bg or (0, 0, 0, 0))
-    pad = max(0, round(size * pad_pct))
-    inner = size - 2 * pad
+def tile(size, bg=None, pad_pct=0.0, radius_pct=0.0):
+    """The mark centred in a size x size square, `pad_pct` of the side clear on
+    the long axis. bg=None leaves the square transparent; with a bg the square
+    is filled, corners rounded by `radius_pct` (drawn at SS x and shrunk so the
+    curve is anti-aliased). The mark is shrunk straight from the source to its
+    final size: thumbnail() never upscales, so it can't go through a big canvas."""
+    canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    if bg:
+        big = Image.new('RGBA', (size * SS, size * SS), (0, 0, 0, 0))
+        ImageDraw.Draw(big).rounded_rectangle(
+            (0, 0, size * SS - 1, size * SS - 1), radius=round(size * SS * radius_pct), fill=bg)
+        canvas = big.resize((size, size), Image.LANCZOS)
+    inner = round(size * (1 - 2 * pad_pct))
     m = mark.copy()
     m.thumbnail((inner, inner), Image.LANCZOS)
     canvas.alpha_composite(m, ((size - m.width) // 2, (size - m.height) // 2))
     return canvas
 
-# favicon-<n> — browser tabs, bookmarks, Google. Saved as RGBA, not RGB: the
-# transparency IS the point, and flattening here would put back the tile.
-for filename, size in {'favicon-16.png': 16, 'favicon-32.png': 32,
-                       'favicon-48.png': 48}.items():
-    _frame(size).save(os.path.join(BASE_DIR, 'static', filename))
-    print(f"Saved {filename} ({size}x{size}) — transparent mark")
 
-# apple-touch-icon stays opaque on the brand navy: iOS ignores the alpha channel
-# and composites a transparent icon onto black, which would leave the mark's own
-# black linework invisible against the home-screen tile.
-NAVY = (6, 13, 31, 255)          # #060d1f
-_frame(180, bg=NAVY, pad_pct=0.12).convert('RGB').save(
-    os.path.join(BASE_DIR, 'static', 'logo-mark-180.png'))
-print("Saved logo-mark-180.png (180x180) — mark on navy (iOS has no alpha)")
+def save(img, name, note):
+    img.save(os.path.join(STATIC, name))
+    print(f'Saved {name} {img.size} - {note}')
 
-# favicon.ico — the canonical root icon crawlers probe at /favicon.ico. Multi-
-# resolution (16/32/48) so browsers/Google pick the size they want; each frame
-# is rendered at its own size (not a single downscale) to stay crisp at 16px.
-ico_frames = [_frame(s) for s in (16, 32, 48)]
-ico_frames[-1].save(os.path.join(BASE_DIR, 'static', 'favicon.ico'),
-                    format='ICO', sizes=[(16, 16), (32, 32), (48, 48)],
-                    append_images=ico_frames[:-1])
-print("Saved favicon.ico (16/32/48) — transparent mark")
 
-print("Done")
+# Navbar, 404 and 500: the bare white mark, tight-cropped, on the site's own
+# dark ground. 128 tall is 4x the 32px desktop navbar height.
+nav = mark.copy()
+nav.thumbnail((128, 128), Image.LANCZOS)
+save(nav, 'logo-128.png', 'white mark, transparent')
+
+# Compare share cards (lib/compare_card.py) resize this to a square and lay it
+# on their near-black card, so it stays a transparent square.
+save(tile(256, pad_pct=0.04), 'logo-mark-256.png', 'white mark, transparent square')
+
+# Everything below lands on surfaces we do not control (link previews, Google,
+# iOS home screens, Safari tabs), some of them white, where a white mark on
+# transparency would vanish. So these carry the black ground with them.
+save(tile(512, BLACK, pad_pct=0.16).convert('RGB'), 'logo-512.png',
+     'og:image / JSON-LD logo, mark on black')
+# iOS ignores alpha and composites onto black anyway; no rounding (iOS masks it).
+save(tile(180, BLACK, pad_pct=0.14).convert('RGB'), 'logo-mark-180.png',
+     'apple-touch-icon, mark on black')
+
+# favicon.ico: the fallback for browsers without SVG favicons (Safari) and the
+# root path crawlers probe. Chrome, Firefox and Edge take favicon.svg instead,
+# which drops the tile and flips black/white with the browser's colour scheme.
+# Each frame is drawn at its own size so 16px stays as crisp as it can.
+ico = [tile(s, BLACK, pad_pct=0.12, radius_pct=0.22) for s in (16, 32, 48)]
+ico[-1].save(os.path.join(STATIC, 'favicon.ico'), format='ICO',
+             sizes=[(16, 16), (32, 32), (48, 48)], append_images=ico[:-1])
+print('Saved favicon.ico (16/32/48) - mark on a rounded black tile')

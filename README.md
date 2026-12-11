@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="static/logo-mark-256.png" alt="Saturday Savant" width="88">
+  <img src="static/favicon.svg" alt="Saturday Savant" width="88">
 
   <h1>Saturday Savant</h1>
 
