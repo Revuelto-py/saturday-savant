@@ -334,7 +334,7 @@ def _is_asset_path(p):
     The image proxies are host-allowlisted and memory-cached, and one Stat
     Explorer view asks them for ~150 headshots — through a page budget that
     half-draws the chart and locks the visitor out for a minute."""
-    return p == '/healthz' or p.startswith('/static') or p == '/img-proxy' or p.startswith(('/img/c/', '/img/draft/', '/compare/card-'))
+    return p == '/healthz' or p.startswith('/static') or p == '/img-proxy' or p.startswith(('/img/c/', '/img/s/', '/img/draft/', '/compare/card-'))
 
 
 @app.before_request
@@ -13027,8 +13027,14 @@ def explorer_face_url(src, width=128):
     return f'/img/c/{width}/{key}.webp'
 
 
+def headshot_url(src, width=400):
+    """The same, uncropped (headshot_img): a 2x copy where the 200px R2 thumb
+    would be stretched, as on the /performances cards."""
+    return explorer_face_url(src, width).replace('/img/c/', '/img/s/', 1)
+
+
 @app.route('/img/c/<int:width>/<key>.webp')
-def explorer_face(width, key):
+def explorer_face(width, key, circle=True):
     """The Stat Explorer's headshots, at a URL Cloudflare will cache.
 
     /img-proxy?url=... is extensionless, and Cloudflare only edge-caches paths
@@ -13049,13 +13055,19 @@ def explorer_face(width, key):
     netloc = urlparse(url).netloc.lower()
     if not (netloc.endswith('.r2.dev') or netloc.endswith('espncdn.com')):
         return 'Forbidden', 403
-    hit = _img_variant(url, min(max(width, 16), IMG_MAX_WIDTH), True, True)
+    hit = _img_variant(url, min(max(width, 16), IMG_MAX_WIDTH), True, circle)
     if hit is None:
         return '', 502
     body, ctype = hit
     return Response(body, content_type=ctype, headers={
         'Cache-Control': 'public, max-age=31536000, immutable',
         'Access-Control-Allow-Origin': '*'})
+
+
+@app.route('/img/s/<int:width>/<key>.webp')
+def headshot_img(width, key):
+    """explorer_face without the circle: a downscaled headshot, edge-cacheable."""
+    return explorer_face(width, key, circle=False)
 
 
 # ── Compare ──────────────────────────────────────────────────────────────────
@@ -14799,6 +14811,7 @@ def _perf_game(rec):
     wl, mine, theirs = _perf_score(result)
     return {'pid': pid, 'name': f'{fn} {ln}', 'ini': (fn[:1] + ln[:1]).upper(),
             'shot': thumb_url(shot) if shot else None, 'shot_full': shot,
+            'shot_2x': headshot_url(shot) if shot else None,
             'team': team, 'logo': logo, 'color': c1, 'grad': perf_grad(c1, c2), 'pos': pos,
             'gid': gid, 'opp': ('vs ' if side == 'home' or neutral else '@ ') + opp,
             'wl': wl, 'score': result[2:].replace('-', '–'),
