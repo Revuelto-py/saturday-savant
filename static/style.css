@@ -274,6 +274,9 @@ html {
        doesn't. Shrinking is still refused — min-width is the floor either way. */
     flex: 1 0 auto;
     min-width: clamp(148px, 9vw + 40px, 230px);
+    /* Growth is capped: a one-game week (Army-Navy) would otherwise stretch
+       a single cell across the whole bar, score pinned to the far edge. */
+    max-width: 300px;
     padding: var(--s2) var(--s4);
     white-space: nowrap;
     border-right: 1px solid var(--border);
