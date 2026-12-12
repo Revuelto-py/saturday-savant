@@ -274,8 +274,7 @@ html {
        doesn't. Shrinking is still refused — min-width is the floor either way. */
     flex: 1 0 auto;
     min-width: clamp(148px, 9vw + 40px, 230px);
-    /* Growth is capped: a one-game week (Army-Navy) would otherwise stretch
-       a single cell across the whole bar, score pinned to the far edge. */
+    /* Growth is capped so a short slate doesn't stretch its cells. */
     max-width: 300px;
     padding: var(--s2) var(--s4);
     white-space: nowrap;
@@ -284,6 +283,9 @@ html {
     cursor: pointer;
     transition: background 0.15s;
 }
+/* A lone game (Army-Navy week) stays its natural width: nothing to fill the
+   bar for, and a stretched cell pins the score to the far edge. */
+.ticker-item:only-child { flex: 0 0 auto; max-width: none; }
 .ticker-item:hover { background: rgba(255,255,255,0.04); }
 .ticker-status {
     color: var(--text-dim);
