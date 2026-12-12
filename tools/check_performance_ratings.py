@@ -211,6 +211,14 @@ assert 5 not in out
 # ... and in a game whose scores don't reconcile, neutral
 out = attribute(summary(BAD, plays=[int_play(4, '3:00')]), QBS, 'Home U')
 assert out[1]['int_m'] == [1.0], out
+# ... but never when the play names someone else: a receiver's trick-play pass
+# is not the QB's interception (2026: 9 of 1,071 single-QB credits named another passer)
+trick = dict(int_play(4, '3:00'), text='(3:00) Shotgun #87 J.Ulrich pass intercepted by #2 X.Young at the 30')
+out = attribute(summary(TO_20_17, plays=[trick]), QBS, 'Home U')
+assert 1 not in out, out
+# a play whose passer can't be read still goes to the only QB who threw one
+out = attribute(summary(TO_20_17, plays=[dict(int_play(4, '3:00'), text='pass intercepted by X.Young')]), QBS, 'Home U')
+assert out[1]['int_m'] == [1.5], out
 
 # One player stored under two ids (Akron's Marcel Williams, 2026) with the
 # same box score: rate him once, under the active record.
@@ -243,6 +251,25 @@ assert b[77] == {'receptions': 4, 'receivingYards': 104, 'receivingTouchdowns': 
 # and that answer wins over whatever his stored log says
 assert b[99] == {}, b
 assert box_stats({}) == {}
+
+# The box score also says which side each athlete played for. A transfer's log
+# can file him under his old team (2026: 45 rows in 41 games, every one the home
+# team); the box score's side wins.
+from lib.performance import box_teams
+def bt(*rows):   # (athlete id, ESPN team id); team 1 is home, 2 away
+    return {'header': {'competitions': [{'competitors': [{'homeAway': 'home', 'id': '1'}, {'homeAway': 'away', 'id': '2'}]}]},
+            'boxscore': {'players': [{'team': {'id': tid}, 'statistics': [
+                {'name': 'receiving', 'labels': ['REC'], 'athletes': [{'athlete': {'id': str(aid)}, 'stats': ['1']}]}]}
+                for aid, tid in rows]}}
+ps = [pl(1, 'Home U', 'Al', 'One'), pl(2, 'Home U', 'Bo', 'Two'), pl(3, 'Away U', 'Cy', 'Three'), pl(4, 'Home U', 'Di', 'Four')]
+assert box_teams(bt((1, '1'), (2, '2'), (3, '2')), ps, 'Home U', 'Away U') == 1
+assert [p['team'] for p in ps] == ['Home U', 'Away U', 'Away U', 'Home U']   # 4 isn't in the box: his log stands
+# Most of the game disagreeing is ESPN and the games row swapping home/away, not
+# transfers: every log stands.
+ps = [pl(1, 'Home U', 'Al', 'One'), pl(2, 'Home U', 'Bo', 'Two'), pl(3, 'Away U', 'Cy', 'Three')]
+assert box_teams(bt((1, '2'), (2, '2'), (3, '1')), ps, 'Home U', 'Away U') == 0
+assert [p['team'] for p in ps] == ['Home U', 'Home U', 'Away U']
+assert box_teams({}, ps, 'Home U', 'Away U') == 0
 
 # No summary at all (or one without plays): nothing attributed, no crash.
 assert attribute({}, [pl(1, 'Home U', 'Jake', 'Smith', rushingTouchdowns=1)], 'Home U') == {}
@@ -331,6 +358,8 @@ assert explain('QB', 58.87, R('QB', 58.87), bd, 58.87)['sentence'] == '58.87 poi
 assert [c['on'] for c in explain('QB', 58.87, R('QB', 58.87), bd, 58.87)['cells']] == [False, False, False, True]
 assert 'most by any' not in explain('QB', 58.85, R('QB', 58.85), bd, 58.87)['sentence']
 assert explain('QB', 59.5, R('QB', 59.5), bd, 60.0)['sentence'] == '59.50 points is past the best on the quarterback scale, so it rates 10.0.'
+# a game past the scale's best is capped there, even as the season's new best: it doesn't "set" 10.0
+assert explain('QB', 61.0, 10.0, bd, 61.0)['sentence'] == '61.00 points is past the best on the quarterback scale, so it rates 10.0.'
 assert explain('QB', 5.0, R('QB', 5.0), bd, 58.87)['sentence'].startswith('5.00 points falls between 0 and 12.2')
 assert [c['on'] for c in explain('QB', 5.0, R('QB', 5.0), bd, 58.87)['cells']] == [True, False, False, False]
 assert explain('RB', -1.2, R('RB', -1.2), {'reconciled': True, 'items': [], 'plays': []}, 57.82)['sentence'] == \
@@ -343,10 +372,17 @@ un = dict(bd, reconciled=False, plays=[dict(p, m=1.0, margin=None, tag=None) for
 assert explain('QB', 20.62, R('QB', 20.62), un, 58.87)['note'] == \
     "This game's scoring plays don't add up to its final score, so every touchdown and interception in it counts at ×1."
 assert explain('QB', 20.62, R('QB', 20.62), un, 58.87)['plays'][0]['sit'] == ''
+# (unmatched can mean unnamed, a name two teammates share, or one past his box
+# score's count: "couldn't tie", not "didn't name")
 assert explain('QB', 20.62, R('QB', 20.62), dict(bd, plays=bd['plays'][:1]), 58.87)['note'] == \
-    "2 more counted at ×1: the play-by-play didn't name the player."
+    "Also at ×1: 2 rushing TDs the play-by-play couldn't tie to this player."
 assert explain('QB', 20.62, R('QB', 20.62), dict(bd, plays=bd['plays'][:2]), 58.87)['note'] == \
-    "1 more counted at ×1: the play-by-play didn't name the player."
+    "Also at ×1: 1 rushing TD the play-by-play couldn't tie to this player."
+assert explain('QB', 20.62, R('QB', 20.62), dict(bd, plays=[]), 58.87)['note'] == \
+    "At ×1: 1 interception and 2 rushing TDs the play-by-play couldn't tie to this player."
+# no summary stored for the game: there is no play-by-play to blame
+assert explain('QB', 20.62, R('QB', 20.62), dict(bd, reconciled=None, plays=[]), 58.87)['note'] == \
+    "At ×1: 1 interception and 2 rushing TDs, as this game has no play-by-play."
 assert explain('QB', 20.62, R('QB', 20.62), None, 58.87)['items'] == [] and explain('QB', 20.62, R('QB', 20.62), None, 58.87)['note'] == ''
 assert explain('QB', 20.62, R('QB', 20.62), {k: v for k, v in un.items() if k != 'reconciled'}, 58.87)['note'] == ''   # no flag stored: no claim
 assert explain('QB', 20.62, R('QB', 20.62), bd, 58.87)['plays'][2]['when'] == 'OT' and \

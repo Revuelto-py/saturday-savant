@@ -158,6 +158,27 @@ def box_stats(summary):
     return out
 
 
+def box_teams(summary, players, home, away):
+    """Put each player on the side the game's own box score lists him under,
+    returning how many moved. Logs can file a transfer under his old team
+    (2026: 45 rows in 41 games). If most of the game disagrees, that is ESPN and
+    the games row swapping home/away, not transfers, so every log stands."""
+    comps = (((summary.get('header') or {}).get('competitions') or [{}])[0].get('competitors')) or []
+    named = {str(c.get('id')): {'home': home, 'away': away}.get(c.get('homeAway')) for c in comps}
+    box = {}
+    for team in ((summary.get('boxscore') or {}).get('players') or []):
+        for cat in team.get('statistics') or []:
+            for a in cat.get('athletes') or []:
+                box[str((a.get('athlete') or {}).get('id'))] = named.get(str((team.get('team') or {}).get('id')))
+    listed = [p for p in players if box.get(str(p['pid']))]
+    moved = [p for p in listed if box[str(p['pid'])] != p['team']]
+    if 2 * len(moved) >= len(listed):
+        return 0
+    for p in moved:
+        p['team'] = box[str(p['pid'])]
+    return len(moved)
+
+
 # ── attribution ──────────────────────────────────────────────────────────────
 def dedupe(players):
     """One game's player list with identity twins collapsed: the same team,
@@ -326,7 +347,11 @@ def attribute(summary, players, home_team):
                 mg = margin(sd, score)
                 m = moment_weight(mg, t, False)
             cands = [p for p in players if side(p) == sd and left[p['pid']]['int'] > 0]
-            p = cands[0] if len(cands) == 1 else find(interception_passer(play.get('text')) or '', sd, 'int', cands)
+            # The only QB with an INT left takes it unless the text names another
+            # passer (a receiver's trick-play throw); an unreadable passer is no veto.
+            thrower = interception_passer(play.get('text')) or ''
+            alone = len(cands) == 1 and name_key(thrower)[1] in ('', cands[0]['key'][1])
+            p = cands[0] if alone else find(thrower, sd, 'int', cands)
             if p:
                 credit(p, 'int', m, None, play, mg)
     return out
@@ -438,7 +463,8 @@ def tier(pos, raw):
 _MINUS = '−'
 _POS_NAME = {'QB': 'quarterback', 'RB': 'running back', 'WR': 'receiver', 'TE': 'tight end'}
 _KIND = {'pass': 'TD pass', 'rush': 'Rushing TD', 'rec': 'TD catch', 'int': 'Interception'}
-_EVENTS = {'Passing TDs', 'Rushing TDs', 'Receiving TDs', 'Interceptions'}
+_EVENTS = {'Passing TDs': ('pass', 'TD pass', 'TD passes'), 'Rushing TDs': ('rush', 'rushing TD', 'rushing TDs'),
+           'Receiving TDs': ('rec', 'TD catch', 'TD catches'), 'Interceptions': ('int', 'interception', 'interceptions')}
 
 
 def _signed(x):
@@ -478,18 +504,25 @@ def explain(pos, raw, rating, bd, season_best):
     elif events and bd.get('reconciled') is False:
         notes.append("This game's scoring plays don't add up to its final score, "
                      "so every touchdown and interception in it counts at ×1.")
-    if bd and events > len(plays):
-        n = events - len(plays)
-        notes.append(f"{n:g} more counted at ×1: the play-by-play didn't name the player.")
+    # Box-score TDs/INTs with no credited play: unnamed, a name two teammates
+    # share, one past his box count, or no play-by-play stored at all.
+    shown = [p['kind'] for p in bd.get('plays') or []]
+    rest = [f"{n:g} {one if n == 1 else many}" for it in bd.get('items') or [] if it['label'] in _EVENTS
+            for kind, one, many in [_EVENTS[it['label']]] if (n := it['n'] - shown.count(kind)) > 0]
+    if rest:
+        what = ' and '.join([', '.join(rest[:-1]), rest[-1]] if len(rest) > 1 else rest)
+        why = (', as this game has no play-by-play.' if 'reconciled' in bd and bd['reconciled'] is None
+               else " the play-by-play couldn't tie to this player.")
+        notes.append(f"{'Also at' if shown else 'At'} ×1: {what}{why}")
     a, name = ANCHORS[pos], _POS_NAME[pos]
     pts = [(0.0, 0.0)] + a
     seg = next((i for i in range(1, len(pts)) if raw <= pts[i][0]), None)
     if raw <= 0:
         sentence, on = f'{_MINUS if raw < 0 else ""}{abs(raw):.2f} points is at or below zero, so it rates 0.0.', set()
+    elif seg is None:   # past the scale's best (a bowl game beating it): capped there, not "setting" it
+        sentence, on = f'{raw:.2f} points is past the best on the {name} scale, so it rates 10.0.', {3}
     elif season_best is not None and raw >= season_best and rating == 10.0:
         sentence, on = f'{raw:.2f} points is the most by any {name} this season, so it sets 10.0.', {3}
-    elif seg is None:
-        sentence, on = f'{raw:.2f} points is past the best on the {name} scale, so it rates 10.0.', {3}
     else:
         (x0, _), (x1, _) = pts[seg - 1], pts[seg]
         sentence = f'{raw:.2f} points falls between {x0:g} and {x1:g} on the {name} scale, so it rates {rating:.1f}.'

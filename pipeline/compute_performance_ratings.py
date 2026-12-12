@@ -27,7 +27,7 @@ import psycopg2
 from psycopg2.extras import Json, execute_values
 from dotenv import load_dotenv
 
-from lib.performance import (QUALIFIES, attribute, box_stats, breakdown, dedupe, timeline, parse_scoring_play,
+from lib.performance import (QUALIFIES, attribute, box_stats, box_teams, breakdown, dedupe, timeline, parse_scoring_play,
                              player_key, raw_points, to_rating, game_context, minutes_left)
 from lib.season_util import current_cfb_season
 
@@ -139,6 +139,8 @@ def _rate_game(game, players, summary, rows, audit, unmatched):
             audit['stats from box score'] += 1
         else:
             audit['stats from game log (not in box score)'] += 1
+    # ...and so is the side he played for: before attribution and game_context read p['team']
+    audit['team from box score (log had the other team)'] += box_teams(summary, players, home, away)
     reconciled = timeline(summary)[1] if summary else None     # None: no feed, so no claim either way
     if summary:
         audit['games reconciled' if reconciled else 'games NOT reconciled (moments neutral)'] += 1
