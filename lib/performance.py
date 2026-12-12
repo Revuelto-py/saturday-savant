@@ -519,10 +519,11 @@ def explain(pos, raw, rating, bd, season_best):
     seg = next((i for i in range(1, len(pts)) if raw <= pts[i][0]), None)
     if raw <= 0:
         sentence, on = f'{_MINUS if raw < 0 else ""}{abs(raw):.2f} points is at or below zero, so it rates 0.0.', set()
+    elif season_best is not None and raw >= season_best and rating == 10.0 and round(raw, 1) <= a[-1][0]:
+        # the game the scale's best was taken from (rounded to 0.1, so 57.82 sets a 57.8 best)
+        sentence, on = f'{raw:.2f} points is the most by any {name} this season, so it sets 10.0.', {3}
     elif seg is None:   # past the scale's best (a bowl game beating it): capped there, not "setting" it
         sentence, on = f'{raw:.2f} points is past the best on the {name} scale, so it rates 10.0.', {3}
-    elif season_best is not None and raw >= season_best and rating == 10.0:
-        sentence, on = f'{raw:.2f} points is the most by any {name} this season, so it sets 10.0.', {3}
     else:
         (x0, _), (x1, _) = pts[seg - 1], pts[seg]
         sentence = f'{raw:.2f} points falls between {x0:g} and {x1:g} on the {name} scale, so it rates {rating:.1f}.'

@@ -360,6 +360,8 @@ assert 'most by any' not in explain('QB', 58.85, R('QB', 58.85), bd, 58.87)['sen
 assert explain('QB', 59.5, R('QB', 59.5), bd, 60.0)['sentence'] == '59.50 points is past the best on the quarterback scale, so it rates 10.0.'
 # a game past the scale's best is capped there, even as the season's new best: it doesn't "set" 10.0
 assert explain('QB', 61.0, 10.0, bd, 61.0)['sentence'] == '61.00 points is past the best on the quarterback scale, so it rates 10.0.'
+# ...but the game the scale's best was taken from sets it, even when that best was rounded down (RB 57.82 -> 57.8)
+assert explain('RB', 57.82, 10.0, bd, 57.82)['sentence'] == '57.82 points is the most by any running back this season, so it sets 10.0.'
 assert explain('QB', 5.0, R('QB', 5.0), bd, 58.87)['sentence'].startswith('5.00 points falls between 0 and 12.2')
 assert [c['on'] for c in explain('QB', 5.0, R('QB', 5.0), bd, 58.87)['cells']] == [True, False, False, False]
 assert explain('RB', -1.2, R('RB', -1.2), {'reconciled': True, 'items': [], 'plays': []}, 57.82)['sentence'] == \
