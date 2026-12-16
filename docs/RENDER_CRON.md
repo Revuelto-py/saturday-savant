@@ -1,7 +1,7 @@
 # Weekly data pipeline — Render Cron Job
 
 The CFBD fetch scripts were run **manually** up to this point — there was no
-scheduler in the repo (only the web `Procfile`). This sets up the one place that
+scheduler in the repo (only the web service). This sets up the one place that
 runs the whole weekly chain automatically: fetch → derive → precompute, via
 [`run_weekly.sh`](run_weekly.sh).
 

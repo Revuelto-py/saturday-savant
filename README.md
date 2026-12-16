@@ -143,9 +143,9 @@ rejected experiments, including the ones that *looked* like improvements.
 ## Architecture
 
 A Flask app with server-rendered Jinja templates and progressive enhancement, on PostgreSQL, with
-images on Cloudflare R2. Deployed on Render behind gunicorn (2 workers × 8 threads, no `--preload`,
-so each worker builds its own connection pool). Plotly is the only heavy client library, and only
-the Stat Explorer loads it.
+images on Cloudflare R2. Deployed on Render behind gunicorn, configured in `gunicorn.conf.py`
+(one gthread worker × 8 threads; Render ignores Procfiles, and two workers don't fit in 512 MB).
+Plotly is the only heavy client library, and only the Stat Explorer loads it.
 
 Caching comes in three layers, because the expensive pages are genuinely expensive:
 
@@ -175,7 +175,7 @@ URLs `robots.txt` disallows, and a cap on concurrent page renders.
 ## Repo layout
 
 ```
-main.py                 the Flask app: every route (Procfile runs main:app)
+main.py                 the Flask app: every route (gunicorn runs main:app; settings in gunicorn.conf.py)
 run_weekly.sh           the weekly cron chain, in order (Render runs it from the root)
 
 lib/                    shared modules, imported by the app and the scripts

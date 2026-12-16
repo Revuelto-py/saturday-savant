@@ -207,8 +207,8 @@ def init_db_pool():
     global connection_pool
     connection_pool = pg_pool.ThreadedConnectionPool(
         minconn=2,
-        # Must be >= the gunicorn thread count (see Procfile: --threads 12) so a
-        # thread never blocks waiting for a connection under load. Well under the
+        # Must be >= the gunicorn thread count (gunicorn.conf.py) so a thread
+        # never blocks waiting for a connection under load. Well under the
         # server's max_connections.
         maxconn=16,
         dsn=os.getenv('DATABASE_URL'),
@@ -386,7 +386,7 @@ def _shed_bot_variants():
                         mimetype='text/plain', headers={'Retry-After': '86400'})
 
 # ── Concurrent render cap ────────────────────────────────────────────────────
-# Each worker has 8 threads (Procfile). Uncached player/team/game pages can hold a thread
+# Each worker has 8 threads (gunicorn.conf.py). Uncached player/team/game pages can hold a thread
 # for seconds, and when all 6 were busy the worker stopped answering anything —
 # /healthz and /static included — so the platform saw a dead site. Page
 # requests now need one of _RENDER_SLOTS permits; the rest of the threads stay
@@ -15110,7 +15110,9 @@ def _live_board():
     if key:
         try:
             with cfbd.ApiClient(cfbd.Configuration(access_token=key)) as api:
-                board = cfbd.GamesApi(api).get_scoreboard()
+                # (connect, read) seconds. With no timeout a stalled CFBD held its
+                # thread and render slot for good: gthread never kills a thread.
+                board = cfbd.GamesApi(api).get_scoreboard(_request_timeout=(5, 10))
         except Exception as exc:
             print(f'live board unavailable: {type(exc).__name__} {exc}', flush=True)
     out = {}
@@ -15349,7 +15351,8 @@ def _epoch_read():
             return None
         return json.loads(bytes(row[0]).decode())
     except Exception:
-        conn.rollback()
+        # No rollback here: on a dropped connection it raised again and 500'd
+        # whatever page this ran ahead of. release_db rolls back or discards.
         return None
     finally:
         release_db(conn)
@@ -15388,8 +15391,9 @@ def _epoch_bump(scope):
 @app.before_request
 def _apply_remote_cache_clear():
     global _epoch_seen, _epoch_checked_at
-    # Static files and the admin endpoint itself never need this
-    if request.path.startswith('/static') or request.path.startswith('/admin'):
+    # Static files and the admin endpoint itself never need this. /healthz
+    # stays free of the database so it answers whenever the process can.
+    if request.path.startswith(('/static', '/admin')) or request.path == '/healthz':
         return
     now = _time.monotonic()
     if now - _epoch_checked_at < _EPOCH_POLL_SECONDS:
