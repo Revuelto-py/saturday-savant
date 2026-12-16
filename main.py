@@ -71,6 +71,7 @@ import math
 import os
 import re
 import bisect
+import select
 import datetime
 import hmac
 import unicodedata
@@ -232,15 +233,21 @@ def get_db():
     Without this guard the next borrower gets 'SSL SYSCALL error: EOF detected'
     or 'current transaction is aborted' and 500s — and because one worker holds
     many pooled connections, a single kill used to cascade across the whole site.
-    We roll back (a cheap round-trip that both resets leftover transaction state
-    and probes liveness); on any failure we discard the dead connection and take
-    a fresh one."""
+    We roll back to reset leftover transaction state. That is no liveness probe:
+    with no transaction open, rollback() sends nothing. A connection the server
+    already hung up on (on 2026-12-16 a deploy's first pages 500'd on exactly
+    that) is caught by its socket instead: an idle connection has nothing to
+    read unless the server sent its goodbye, so only then do we pay for a
+    SELECT 1. On any failure we discard the dead connection and take a fresh
+    one. Check: python3 tools/check_db_pool.py"""
     last_err = None
     for _ in range(3):
         conn = connection_pool.getconn()
         try:
             if conn.closed:
                 raise psycopg2.OperationalError('connection already closed')
+            if select.select([conn], [], [], 0)[0]:
+                conn.cursor().execute('SELECT 1')
             conn.rollback()
             return conn
         except psycopg2.Error as e:
@@ -3846,9 +3853,39 @@ def get_ticker_data():
 # cache with zero manual steps; (2) makes deploy state visible when debugging.
 BOOT_TIME = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
+@lru_cache(maxsize=None)
+def _static_version(filename):
+    try:
+        with open(os.path.join(app.static_folder, filename), 'rb') as f:
+            return hashlib.md5(f.read()).hexdigest()[:10]
+    except OSError:
+        return None
+
+@app.url_defaults
+def _version_static_urls(endpoint, values):
+    # url_for('static', ...) gets ?v=<content hash>: a changed file gets a new
+    # URL, so browsers can keep every version for a year (see add_cache_headers).
+    if endpoint == 'static' and 'v' not in values:
+        v = _static_version(values.get('filename', ''))
+        if v:
+            values['v'] = v
+
 @app.after_request
 def add_cache_headers(resp):
     resp.headers['X-Boot'] = BOOT_TIME
+    # Flask serves /static with no-cache, so every page view re-asked for
+    # style.css, the JS and the logos (about 1 request in 10, Dec 2026), each
+    # holding a worker thread. Versioned URLs never change content; the few
+    # unversioned ones (logos and icons hard-coded in templates) rarely do.
+    # Check: python3 tools/check_static_cache.py
+    if request.path.startswith('/static/') and resp.status_code in (200, 304):
+        resp.cache_control.no_cache = None
+        resp.cache_control.public = True
+        if request.args.get('v'):
+            resp.cache_control.max_age = 31536000
+            resp.cache_control.immutable = True
+        else:
+            resp.cache_control.max_age = 86400
     # Fully public site — let browsers (and hover-prefetch) reuse HTML briefly
     # so back/forward and prefetched clicks render instantly. Data updates are
     # hourly at most, so 3 minutes of staleness is invisible.
