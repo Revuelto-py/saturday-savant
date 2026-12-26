@@ -13567,11 +13567,18 @@ def compare_pair(pair):
     return _compare_render(args)
 
 
+# One card drawn at a time. Cards skip the page gate and the rate limit (they
+# are assets), so on 2026-12-24/25 a scraper with rotating browser UAs asking
+# for thousands of unique cards had all 8 threads in Pillow on half a CPU: the
+# worker stopped accepting connections and the site was down for hours at a
+# time. Past one, a card is a fast 503 that crawlers back off from.
+_card_slot = _threading.BoundedSemaphore(1)
+
 @app.route('/compare/card-<fmt>.png')
-@cache.cached(timeout=21600, query_string=True)
 def compare_card_image(fmt):
-    """The share image for one comparison, drawn on request. The page cache
-    above keeps recent ones for six hours and browsers keep them a day.
+    """The share image for one comparison, drawn on request; browsers and
+    link unfurlers keep it a day. Not in the page cache: every pair, season and
+    format is a new URL, so a crawl of cards evicted every cached page.
 
     Never persist these. Every pair, season, format and week's stats is a new
     image (~200 KB), and storing each one in Postgres grew to 60,586 cards and
@@ -13579,10 +13586,15 @@ def compare_card_image(fmt):
     Nor in img_cache: its 1,200 entries of cards would be ~250 MB per worker."""
     if fmt not in compare_card_mod.SIZES:
         abort(404)
-    ctx = _compare_data(request.args)
-    if len(ctx['ents']) != 2:
-        abort(404)
-    body = compare_card_mod.render(ctx['card'], fmt)
+    if not _card_slot.acquire(blocking=False):
+        return Response(status=503, headers={'Retry-After': '60'})
+    try:
+        ctx = _compare_data(request.args)
+        if len(ctx['ents']) != 2:
+            abort(404)
+        body = compare_card_mod.render(ctx['card'], fmt)
+    finally:
+        _card_slot.release()
     return Response(body, content_type='image/png', headers={'Cache-Control': 'public, max-age=86400'})
 
 
